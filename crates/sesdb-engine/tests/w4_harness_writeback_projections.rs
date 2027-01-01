@@ -830,7 +830,8 @@ fn w4_projections_antigravity_zero_write_claude_sidechain_and_explain_plan() {
     let logs_dir = agy_root
         .join("brain")
         .join(conv_id)
-        .join(".system_generated/logs");
+        .join(".system_generated")
+        .join("logs");
     fs::create_dir_all(&logs_dir).unwrap();
 
     let summary_db_path = agy_root.join("conversation_summaries.db");
@@ -960,6 +961,10 @@ fn w4_projections_antigravity_zero_write_claude_sidechain_and_explain_plan() {
     .unwrap();
     assert!(agy_report.errors.is_empty());
     assert_eq!(agy_report.events_ingested, 5);
+    assert_eq!(agy_report.checkpoints.len(), 1);
+    let agy_source = &agy_report.checkpoints[0];
+    assert_eq!(Path::new(&agy_source.source_path), transcript_path);
+    assert_eq!(agy_source.generation, 1);
 
     // Zero host write verification: host .db and -wal SHA-256 unchanged!
     assert_eq!(sha256_file(&summary_db_path), db_sha_before);
@@ -972,7 +977,8 @@ fn w4_projections_antigravity_zero_write_claude_sidechain_and_explain_plan() {
     let logs_dir2 = agy_root2
         .join("brain")
         .join(conv_id2)
-        .join(".system_generated/logs");
+        .join(".system_generated")
+        .join("logs");
     fs::create_dir_all(&logs_dir2).unwrap();
     let db2 = agy_root2.join("conversation_summaries.db");
     {
@@ -1343,8 +1349,9 @@ fn w4_projections_antigravity_zero_write_claude_sidechain_and_explain_plan() {
         version: 1,
         action: VisibilityAction::Retract,
         provider: "antigravity".into(),
-        source_path: transcript_path.to_string_lossy().into_owned(),
-        source_generation: 1,
+        // Replay the exact persisted source key, including native separators.
+        source_path: agy_source.source_path.clone(),
+        source_generation: agy_source.generation,
         reason: "test retract".into(),
     };
     let rec = Record::new(
@@ -1379,7 +1386,11 @@ fn w4_projections_antigravity_zero_write_claude_sidechain_and_explain_plan() {
     .unwrap();
     assert_eq!(after_retract.rows[0][0], json!(0));
 
-    let _ = fs::remove_dir_all(&root);
+    drop(live_pool);
+    drop(upgraded_pool);
+    drop(live_sidecar);
+    drop(store);
+    fs::remove_dir_all(&root).unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
