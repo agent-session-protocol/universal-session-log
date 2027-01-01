@@ -2,7 +2,7 @@
 use serde_json::{json, Value};
 use sesdb_engine::{daemon::Descriptor, Paths};
 use std::{
-    io::{Read, Write},
+    io::{BufRead, BufReader, Read, Write},
     net::TcpStream,
     path::PathBuf,
     process::{Child, Command, Stdio},
@@ -106,10 +106,35 @@ impl Daemon {
         } else {
             body.to_string()
         };
-        write!(stream,"{method} {path} HTTP/1.1\r\nHost: {host}\r\n{headers}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{s}",s.len()).unwrap();
-        let mut response = String::new();
-        stream.read_to_string(&mut response).unwrap();
-        let (head, body) = response.split_once("\r\n\r\n").unwrap();
+        // A rejected POST can finish before the server consumes its body.
+        // Send headers and body together, then read the declared response
+        // length. Waiting for EOF can report a reset after a complete reply.
+        let request = format!(
+            "{method} {path} HTTP/1.1\r\nHost: {host}\r\n{headers}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{s}",
+            s.len()
+        );
+        stream.write_all(request.as_bytes()).unwrap();
+        let mut reader = BufReader::new(stream);
+        let mut head = String::new();
+        while !head.ends_with("\r\n\r\n") {
+            assert_ne!(
+                reader.read_line(&mut head).unwrap(),
+                0,
+                "short HTTP head for {method} {path}"
+            );
+        }
+        let length = head
+            .lines()
+            .filter_map(|line| line.split_once(':'))
+            .find(|(key, _)| key.eq_ignore_ascii_case("content-length"))
+            .unwrap_or_else(|| panic!("expected Content-Length for {method} {path}"))
+            .1
+            .trim()
+            .parse::<usize>()
+            .unwrap();
+        let mut bytes = vec![0; length];
+        reader.read_exact(&mut bytes).unwrap();
+        let body = std::str::from_utf8(&bytes).unwrap();
         let status = head.split_whitespace().nth(1).unwrap().parse().unwrap();
         if path.starts_with("/v1/ui/") {
             assert!(head
