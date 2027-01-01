@@ -129,3 +129,48 @@ fn deepseek_concatenated_zstd_matches_raw_and_links_tools() {
         .iter()
         .all(|event| !event.evidence_spans.is_empty()));
 }
+
+#[test]
+fn all_eighteen_harnesses_expose_typed_health_aliases_and_watch_targets() {
+    assert_eq!(ProviderKind::ALL_HARNESSES.len(), 18);
+    let expected = [
+        "claude",
+        "codex",
+        "pi",
+        "kimi",
+        "deepseek",
+        "dimagent",
+        "opencode",
+        "copilot",
+        "devin",
+        "hermes",
+        "kiro",
+        "zcode",
+        "minimax",
+        "antigravity",
+        "antigravity-cli",
+        "codexhost-antigravity",
+        "omp",
+        "ds-bot",
+    ];
+    let actual: Vec<&str> = ProviderKind::ALL_HARNESSES
+        .iter()
+        .map(|k| k.name())
+        .collect();
+    assert_eq!(actual, expected);
+
+    let fake_home = Path::new("/tmp/sesdb-nonexistent-conformance-home");
+    for kind in ProviderKind::ALL_HARNESSES {
+        assert_eq!(ProviderKind::parse(kind.name()), Some(kind));
+        let prov = adapter(kind);
+        assert_eq!(prov.kind(), kind);
+        let health = prov.health();
+        assert_eq!(health.status, "ready");
+        assert_eq!(health.watch_mode, "typed");
+        let roots = kind.default_roots(fake_home);
+        assert!(!roots.is_empty(), "{} has no default roots", kind.name());
+        assert!(prov.discover(&roots).unwrap().is_empty());
+        let targets = prov.watch_targets(&roots);
+        assert!(!targets.is_empty(), "{} has no watch targets", kind.name());
+    }
+}

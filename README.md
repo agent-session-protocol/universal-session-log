@@ -4,7 +4,7 @@
 >
 > [English](README.md) · [中文](README.zh-CN.md)
 
-USL answers one question: **how to collect the session logs of any agent runtime (pi / Claude Code / Codex / opencode / dimagent) into a unified, recoverable, inter-convertible storage layer** — making resume / fork / handoff (cross-harness continuation) and unified history rendering possible.
+USL answers one question: **how to collect agent-runtime session logs into a unified, recoverable, inter-convertible, and queryable storage layer** — making resume / fork / handoff (cross-harness continuation), unified history rendering, and bounded local analysis possible.
 
 ## SesDB Console
 
@@ -16,9 +16,15 @@ Browse sessions and native events, compare runtime usage, and inspect storage an
 
 ## Three core properties
 
-1. **Storage-first; correctness comes from the append log alone.** Every record carries a length prefix + CRC; recovery scans frames and truncates at the first torn frame. Recovered state is byte-deterministic (no WAL/checkpoint/header dependency).
-2. **Opaque payloads are first-class.** Bytes that can't be parsed but must round-trip (Claude's thinking `signature`, Codex's `encrypted_content`) are carried in a typed `unknown` block — never dropped in conversion.
-3. **Round-trip fidelity comes from the evidence layer.** Cross-harness conversion (pi/dimagent/claude/codex) replays the importer's native payloads verbatim, declaring loss only when synthesizing.
+1. **Recovery.** USL appends CRC-protected records, including Zstd-compressed `USLB` v2 batches. SQLite indexes and usage projections can be rebuilt from the log.
+2. **Evidence.** The converter records source digests and byte ranges. Compatible targets carry Claude `thinking.signature` and Codex `encrypted_content`. Writeback reports format losses, including flattened inactive branches for Claude and Codex.
+3. **Handoff.** Rust and TypeScript produce native artifacts and resume commands for 18 built-in harnesses, including Kimi Code and DeepSeek Harness. Both directions of the cross-engine readback test cover 18/18 targets.
+
+## Working with local history
+
+The live workbench connects to `sesdbd` for timelines, usage, subagents and workflows. Its offline Viewer opens exported traces without a daemon. The Tauri 2 desktop build has been tested locally on macOS arm64 with an ad hoc signature. It is not notarized.
+
+Preview detected sources with `sesdb init`. Run `sesdb init --detected` to opt in to copying local session data into the index. Writeback defaults to the SESDB export directory. Installing into a client directory requires an explicit opt-in.
 
 ## Repository layout
 
@@ -26,11 +32,13 @@ Browse sessions and native events, compare runtime usage, and inspect storage an
 crates/
 ├── usl-core/       # Rust storage engine: append-only, crash-recoverable, schema-agnostic
 ├── usl-capture/    # Rust capture layer: file-boundary live ingest + framing + conversion
+├── usl-query/      # Rust SessionQL contract: typed IR, parser, validation, printer
 ├── sesdb-engine/   # Compatible stdio engine + single-writer sesdbd/FTS5/provider service
+├── sesdb-desktop/ # Tauri 2 · macOS arm64
 └── usl-fuse/       # Rust FUSE mount layer (paused: no usable FUSE on macOS 26)
 packages/
 ├── usl-convert/    # TS cross-harness conversion layer (ASP reference)
-└── sesdb/          # Alpha daemon/stdio SDK, CLI, and minimal local Console
+└── sesdb/          # Alpha daemon/stdio SDK, CLI, and dual-mode workbench
 docs/
 ├── research/       # research background (ASP/ACP/FUSE analyses)
 └── architecture/   # architecture wiki (verifiable source provenance)
@@ -38,32 +46,17 @@ docs/
 
 ## Quick start
 
+Run these commands at the repository root with Node.js 24 and stable Rust. Linux workspace tests require FUSE development headers.
+
 ```bash
-# Rust storage + capture (54 tests)
 cargo test --workspace
-
-# TS cross-harness conversion (25 tests)
-cd packages/usl-convert && npm install && npm run check
-
-# SesDB alpha SDK/query foundation (build sesdb-engine first)
-cargo build -p sesdb-engine
-cd packages/sesdb && npm install && npm run check
-
-# architecture wiki verification (source provenance / hash / coverage)
+cargo build --release -p sesdb-engine --bin sesdbd
+(cd packages/usl-convert && npm ci && npm run browser-engine:check && npm run check && npm run build)
+(cd packages/sesdb && npm ci && npm run check && npm run build)
 npm run lint:architecture
-
-# pinned Obelisk comparison contract (honest delivered/specified/planned ledger)
 npm run lint:baseline
+npm run lint:release
 ```
-
-The product-completeness comparison is frozen at
-`tommy0103/obelisk@f256668`. See
-[`docs/research/2026-09-obelisk-vs-sesdb.md`](docs/research/2026-09-obelisk-vs-sesdb.md)
-for the clean-room boundary and current parity status. The I0 benchmark gate is
-still in progress. The v0.2 slice covers only Claude/Codex incremental indexing
-and literal FTS5; the other providers, memory, and desktop remain roadmap work.
-The staged release gates and acceptance checklist are tracked in the
-[`SESDB delivery roadmap`](docs/research/2026-09-sesdb-delivery-roadmap.md).
 
 ## Protocol spec
 
@@ -71,7 +64,9 @@ This repository contains only the implementation; the protocol layer (canonical 
 
 ## Status
 
-**Validation stage**: storage engine 32 tests, capture 21 tests, conversion 25 tests — all green; real-data smoke — a Codex session (303 messages / 91 tools / 99 encrypted-reasoning blobs) round-trips through pi with zero loss.
+**v0.4.0-alpha.0** supports structured SessionQL and text search in the daemon, plus bounded read-only SQLite inspection. The CLI computes semantic similarity locally from hashed features. Hybrid search combines lexical and semantic rankings with reciprocal rank fusion (RRF). Physical projections include `subagents`, `workflows`, `workflow_agents` and `session_usage`.
+
+Live account recovery has not been tested with all 18 vendors. Kimi Code and Pi recalled a marker from a synthetic conversation in live model tests. Antigravity CLI 1.6.5 did not discover a session from the exported files alone. The frozen five-provider I0 gate passed. Obelisk Product Parity remains **in-progress** on its separate baseline. See the [clean-room comparison](docs/research/2026-09-obelisk-vs-sesdb.md) and [roadmap](docs/research/2026-09-sesdb-product-query-roadmap.md).
 
 ## Star History
 

@@ -3,6 +3,7 @@
   "private": true,
   "scripts": {
     "lint:architecture": "node docs/architecture/verify.mjs",
-    "lint:baseline": "node benchmarks/obelisk-baseline/verify.mjs"
+    "lint:baseline": "node benchmarks/obelisk-baseline/verify.mjs",
+    "lint:release": "node scripts/verify-release.mjs"
   }
 }

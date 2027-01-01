@@ -209,14 +209,15 @@ async function daemonJson<T>(path: string, signal?: AbortSignal, init?: RequestI
 
 const daemonDataSource: ConsoleDataSource = {
   async dashboard(signal) {
-    const [sessionPage, index, providers, stats, integrity] = await Promise.all([
+    const [sessionPage, index, providers, verified] = await Promise.all([
       daemonJson<{ items: Array<Record<string, unknown>> }>("/sessions?limit=1000", signal),
       daemonJson<{ generation: number; builtThroughSeq: number; asOfSeq: number; degraded: boolean; rebuilding?: boolean }>("/index/status", signal),
       daemonJson<{ providers: Record<string, { enabled: boolean }> }>("/providers", signal),
-      daemonJson<{ result?: { nextSeq: number; sessionCount: number; dataEnd: number }; nextSeq?: number; sessionCount?: number; dataEnd?: number }>("/rpc", signal, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ method: "stats" }) }),
-      daemonJson<{ result?: Integrity }>("/rpc", signal, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ method: "verify" }) }),
+      daemonJson<{ csrfToken: string }>("/v1/ui/bootstrap", signal).then(({ csrfToken }) =>
+        daemonJson<Pick<Integrity, "dataEnd" | "nextSeq" | "sessionCount" | "truncationOffset"> & { frameCount: number }>(
+          "/v1/ui/storage/verify", signal, { method: "POST", headers: { "X-Sesdb-Ui-Csrf": csrfToken } },
+        )),
     ]);
-    const rawStats = stats.result ?? stats as { nextSeq: number; sessionCount: number; dataEnd: number };
     const nativeSessions = sessionPage.items;
     const sessions: SessionSummary[] = nativeSessions.map((item) => ({
       id: String(item.id), nativeSessionId: String(item.nativeSessionId), runtime: String(item.provider), project: typeof item.project === "string" ? item.project : null,
@@ -225,9 +226,16 @@ const daemonDataSource: ConsoleDataSource = {
     const now = Date.now();
     const throughput = Array.from({ length: 24 }, (_, index) => ({ startMs: now - (23 - index) * 3600000, events: 0 }));
     const events: EventSummary[] = [];
-    const storage: Storage = { fileBytes: rawStats.dataEnd, dataBytes: Math.max(0, rawStats.dataEnd - 4096), headerBytes: 4096, recordCount: rawStats.nextSeq, sessionCount: rawStats.sessionCount };
-    const verified = integrity.result;
-    const health: Integrity = verified ? { ...verified, status: verified.truncationOffset == null ? "healthy" : "recovery-required", integrityPercent: verified.truncationOffset == null ? 100 : 0, checkedFrames: verified.nextSeq, quarantineCount: verified.truncationOffset == null ? 0 : 1, checkedAt: now } : { status: index.degraded ? "recovery-required" : "healthy", integrityPercent: index.degraded ? 0 : 100, checkedFrames: index.builtThroughSeq, dataEnd: rawStats.dataEnd, nextSeq: rawStats.nextSeq, sessionCount: rawStats.sessionCount, truncationOffset: null, quarantineCount: 0, checkedAt: now };
+    const headerBytes = 64;
+    const storage: Storage = {
+      fileBytes: verified.dataEnd, dataBytes: Math.max(0, verified.dataEnd - headerBytes),
+      headerBytes, recordCount: verified.nextSeq, sessionCount: verified.sessionCount,
+    };
+    const healthy = verified.truncationOffset == null;
+    const health: Integrity = {
+      ...verified, status: healthy ? "healthy" : "recovery-required", integrityPercent: healthy ? 100 : 0,
+      checkedFrames: verified.frameCount, quarantineCount: healthy ? 0 : 1, checkedAt: now,
+    };
     const enabledProviders = Object.entries(providers.providers).filter(([, value]) => value.enabled).map(([provider]) => provider);
     return { runtime: { mode: "daemon", degraded: index.degraded, rebuilding: index.rebuilding ?? false, generation: index.generation, builtThroughSeq: index.builtThroughSeq, asOfSeq: index.asOfSeq, enabledProviders }, overview: { sessionCount: sessions.length, eventCount: index.builtThroughSeq, eventsLast24h: 0, fileBytes: storage.fileBytes, dataBytes: storage.dataBytes, integrityPercent: health.integrityPercent, runtimes: Object.entries(Object.groupBy(sessions, value => value.runtime)).map(([runtime, values]) => ({ runtime, sessions: values!.length })), throughput, generatedAt: now }, sessions, events, storage, integrity: health };
   },

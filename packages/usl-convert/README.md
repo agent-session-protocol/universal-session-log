@@ -1,7 +1,9 @@
 # usl-convert
 
-Cross-harness agent session log conversion: **pi ↔ dimagent**, plus **claude** and **codex**
-importers (ASP reference implementation), via a neutral intermediate format called **asp-bundle**.
+Cross-harness agent session log conversion: **pi ↔ dimagent**, plus **Claude Code**, **Codex**,
+**Kimi Code**, and **DeepSeek Harness** importers (ASP reference implementation), via a neutral
+intermediate format called **asp-bundle**. Kimi and DeepSeek are archive-only adapters: export
+fails explicitly instead of claiming resumability.
 
 ```
 pi session JSONL          dimcode.sqlite (WAL)      claude JSONL           codex rollout JSONL
@@ -49,11 +51,11 @@ pi session JSONL          dimcode.sqlite (WAL)      claude JSONL           codex
   "format": "asp-bundle",
   "version": 2,
   "createdAt": "source-derived ISO-8601",
-  "native": { "harness": "pi" | "dimagent" | "claude" | "codex", "sessionId": "...", "sourceSha256": "..." },
+  "native": { "harness": "pi" | "dimagent" | "claude" | "codex" | "kimi" | "deepseek", "sessionId": "...", "sourceSha256": "..." },
   "provenance": {
     "nativeFormat": "pi",
     "sources": [{ "logicalPath": "session.jsonl", "role": "session-log", "size": 123, "sha256": "...", "captureMode": "exact-file" }],
-    "adapter": { "id": "usl-convert/pi", "version": "0.2.0-alpha.0", "revision": "asp-bundle/v2" }
+    "adapter": { "id": "usl-convert/pi", "version": "0.3.0-alpha.0", "revision": "asp-bundle/v2" }
   },
   "pivot": { /* ASP AgentSessionSnapshot */ },
   "evidence": [ /* AgentEventEnvelope stream; pivot derivable from it */ ],
@@ -92,6 +94,11 @@ Known cross-direction losses (declared by the exporter):
 - pi → dimagent drops thinking `signature`.
 - dimagent → pi re-encodes non-text tool results (`structuredContent` objects) as text blocks.
 
+Kimi imports `state.json` plus main/subagent `wire.jsonl` artifacts as one sorted source unit.
+DeepSeek imports raw JSONL or concatenated zstd frames. Both retain unprojected records as
+`unknown.observed`, preserve stable tool-call linkage when present, and declare native export
+unsupported.
+
 ## Usage
 
 ```bash
@@ -107,6 +114,8 @@ usl-convert import pi ~/.pi/agent/sessions/<dir>/<file>.jsonl --out a.asp-bundle
 usl-convert import dimagent ~/.dimcode/v2/dimcode.sqlite --session <sessionId> --out b.asp-bundle.json
 usl-convert import claude ~/.claude/projects/<dir>/<uuid>.jsonl --out c.asp-bundle.json
 usl-convert import codex ~/.codex/sessions/<yyyy>/<mm>/<dd>/rollout-<ts>-<uuid>.jsonl --out d.asp-bundle.json
+usl-convert import kimi ~/.kimi/sessions/<session-dir> --out e.asp-bundle.json
+usl-convert import deepseek /path/to/session.jsonl.zstd --out f.asp-bundle.json
 
 # export back out
 usl-convert export pi a.asp-bundle.json --out resumed.jsonl
@@ -140,6 +149,16 @@ usl-convert list-formats
   message ids are derived from the target session id so repeated exports never collide.
 - The exporter never fabricates control-plane facts: exported sessions have no live
   capabilities, no approval state, and no pending actions.
+- **USF `published` profile is privacy-scrubbed at every depth**: besides dropping `origin`,
+  `cwd`, `x_asp_opaque` and inactive branches, it rewrites home-directory prefixes
+  (`/Users/<name>`, `/home/<name>`, `C:\Users\<name>`) to `~`, removes `signature` /
+  `encrypted_content` style opaque blobs anywhere in item content, and `verifyUsfEnvelope`
+  rejects published envelopes that still carry opaque residue.
+- **RFC 8785 JCS is strict**: lone UTF-16 surrogates throw by default; digests hash them as
+  U+FFFD (identical with or without `TextEncoder`) and JSONL lines escape them losslessly.
+- **One engine for Node and the browser**: the SesDB Console / static Viewer embeds a build of
+  `src/browser.ts` (+ jcs/usf/atif/hf-sts/interop) produced by `npm run browser-engine`;
+  `npm run browser-engine:check` (and the SesDB test suite) fail if the embedded copy drifts.
 
 ## Layout
 
@@ -149,6 +168,7 @@ src/evidence.ts      deterministic envelope builder shared by importers
 src/materialize.ts   evidence -> AgentSessionSnapshot (reuses ASP materializer)
 src/registry.ts      single adapter registry for CLI dispatch/listing/conformance
 src/conformance.ts   byte determinism, source verification, native-record accounting
+src/native-unit.ts   Kimi multi-artifact and DeepSeek JSONL/zstd archive importers
 src/pi.ts            pi JSONL importer + exporter
 src/dimagent.ts      dimagent sqlite importer + exporter (node:sqlite, WAL-safe)
 src/cli.ts           import/export/convert/verify/conformance/inspect/list-formats
@@ -159,7 +179,7 @@ For repository development, run `npm install && npm run check` in this directory
 
 ## Roadmap
 
-- More harnesses: Gemini CLI, opencode (SQLite + event tables), Aider (claude/codex importers
+- More harnesses: Gemini CLI, OpenCode (SQLite + event tables), Aider (Claude/Codex importers
   were added by the USL spike, 2026-08).
 - OTEL `gen_ai.*` exporter for observability backends.
 - Resume-target fidelity profiles (e.g. compaction-aware export for long sessions).

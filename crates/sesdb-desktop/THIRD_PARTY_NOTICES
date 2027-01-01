@@ -1,0 +1,12 @@
+SESDB Desktop — Tauri transitive dependencies under MPL-2.0
+
+The following crates are used unmodified. Their respective authors retain
+copyright. Source code and notices for the versions in Cargo.lock are available at
+
+cssparser 0.36.0  https://crates.io/crates/cssparser/0.36.0
+cssparser-macros 0.6.1  https://crates.io/crates/cssparser-macros/0.6.1
+dtoa-short 0.3.5  https://crates.io/crates/dtoa-short/0.3.5
+option-ext 0.2.0  https://crates.io/crates/option-ext/0.2.0
+selectors 0.36.1  https://crates.io/crates/selectors/0.36.1
+
+Mozilla Public License 2.0  https://www.mozilla.org/MPL/2.0/

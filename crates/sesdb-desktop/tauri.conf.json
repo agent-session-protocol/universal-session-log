@@ -1,0 +1,29 @@
+{
+  "productName": "SESDB Workbench",
+  "version": "0.4.0-alpha.0",
+  "identifier": "dev.usl.sesdb",
+  "build": {
+    "frontendDist": "assets"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": "default-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'",
+      "capabilities": [
+        "default"
+      ]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "app"
+    ],
+    "icon": [
+      "icons/icon.png"
+    ],
+    "macOS": {
+      "minimumSystemVersion": "11.3"
+    }
+  }
+}

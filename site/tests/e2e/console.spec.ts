@@ -42,11 +42,10 @@ async function installDaemonMocks(page: Page, state: 'degraded' | 'rebuilding' |
     generation: 9, builtThroughSeq: 12, asOfSeq: 14, degraded: state === 'degraded', rebuilding: state === 'rebuilding',
   } }));
   await page.route('**/providers', (route) => route.fulfill({ json: { providers: { claude: { enabled: true }, codex: { enabled: false } } } }));
-  await page.route('**/rpc', async (route) => {
-    const method = (route.request().postDataJSON() as { method?: string }).method;
-    await route.fulfill({ json: method === 'verify'
-      ? { result: { dataEnd: 4096, nextSeq: 14, sessionCount: 0, frameCount: 14, truncationOffset: null } }
-      : { nextSeq: 14, sessionCount: 0, dataEnd: 4096 } });
+  await page.route('**/v1/ui/bootstrap', (route) => route.fulfill({ json: { csrfToken: 'test-csrf' } }));
+  await page.route('**/v1/ui/storage/verify', (route) => {
+    expect(route.request().headers()['x-sesdb-ui-csrf']).toBe('test-csrf');
+    return route.fulfill({ json: { dataEnd: 4096, nextSeq: 14, sessionCount: 0, frameCount: 14, truncationOffset: null } });
   });
 }
 

@@ -218,8 +218,9 @@ fn l1_replay_prevents_duplicates_when_invalid_sidecar_is_rebuilt() {
     writer.enable(ProviderKind::Claude, Some(provider)).unwrap();
     writer.reconcile(Some(ProviderKind::Claude)).unwrap();
     let through = writer.store.next_seq();
+    let generation_path = writer.sidecar.path().to_owned();
     drop(writer);
-    rusqlite::Connection::open(&paths.sqlite)
+    rusqlite::Connection::open(generation_path)
         .unwrap()
         .execute("DROP TABLE events", [])
         .unwrap();
@@ -257,7 +258,7 @@ fn sidecar_transaction_failure_stops_collection_until_automatic_repair() {
     let mut writer = Writer::open(paths.clone()).unwrap();
     writer.enable(ProviderKind::Claude, Some(provider)).unwrap();
     writer.reconcile(Some(ProviderKind::Claude)).unwrap();
-    rusqlite::Connection::open(&paths.sqlite)
+    rusqlite::Connection::open(writer.sidecar.path())
         .unwrap()
         .execute("DROP TABLE events", [])
         .unwrap();
@@ -285,6 +286,41 @@ fn sidecar_transaction_failure_stops_collection_until_automatic_repair() {
             .unwrap()
             .len(),
         1
+    );
+    drop(writer);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn projections_publish_immutable_kind_generations_and_ignore_legacy_sidecar() {
+    let (root, provider) = fixture("immutable-generations");
+    let paths = Paths::under(root.join("home"));
+    std::fs::create_dir_all(&paths.home).unwrap();
+    std::fs::write(&paths.sqlite, b"legacy sidecar must not be opened").unwrap();
+    let mut writer = Writer::open(paths.clone()).unwrap();
+    writer.enable(ProviderKind::Claude, Some(provider)).unwrap();
+    writer.reconcile(Some(ProviderKind::Claude)).unwrap();
+    for kind in ["structured", "fulltext", "lineage", "analytics"] {
+        let root = paths.home.join("indexes").join(kind);
+        let pointer: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(root.join("current.json")).unwrap()).unwrap();
+        let generation = pointer["generation"].as_str().unwrap();
+        let directory = root.join("generations").join(generation);
+        assert!(directory.join("data.sqlite").is_file());
+        let manifest: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(directory.join("manifest.json")).unwrap())
+                .unwrap();
+        assert_eq!(manifest["indexKind"], kind);
+        assert_eq!(manifest["generation"], generation);
+        assert_eq!(manifest["redactionPolicyHash"], "local-redaction-v1");
+        assert_eq!(
+            manifest["authorizationPolicyHash"],
+            hex::encode(sha2::Sha256::digest(b"{}"))
+        );
+    }
+    assert_eq!(
+        std::fs::read(&paths.sqlite).unwrap(),
+        b"legacy sidecar must not be opened"
     );
     drop(writer);
     std::fs::remove_dir_all(root).unwrap();

@@ -9,9 +9,15 @@ use crate::identity::SessionId;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FrameMeta {
     pub seq: u64,
-    /// Byte offset of the frame's `[len]` field.
+    /// Byte offset of the physical frame's `[len]` field.
     pub offset: u64,
+    /// Physical payload length on disk (excluding the 8-byte `[len][crc]` prefix
+    /// and excluding any high-bit frame flags).
     pub payload_len: u32,
+    /// `None` for legacy single-record uncompressed frames;
+    /// `Some(idx)` for the `idx`-th record inside a Zstd batch container frame
+    /// located at `offset`.
+    pub batch_index: Option<u32>,
 }
 
 /// `session_id → [FrameMeta]` in append order (hence ascending seq).

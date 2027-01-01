@@ -1,5 +1,6 @@
 [workspace]
-members = ["crates/usl-core", "crates/usl-capture", "crates/usl-fuse", "crates/sesdb-engine"]
+members = ["crates/usl-core", "crates/usl-capture", "crates/usl-fuse", "crates/usl-query", "crates/sesdb-engine"]
+exclude = ["crates/sesdb-desktop"]
 resolver = "2"
 
 [profile.release]

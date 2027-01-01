@@ -1,7 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { EngineUnavailableError, MemoryEngine, NdjsonEngine, SesdbRpcError } from "../src/engine.js";
 import { createSesdb } from "../src/index.js";
+import { FOUNDATION_CAPABILITIES_V1, QUERY_LIMITS_V1 } from "../src/contracts.js";
 import { parseSessionQL, printSessionQL, SessionQLError } from "../src/query.js";
 
 const sessionId = "a".repeat(64);
@@ -52,6 +54,23 @@ test("SessionQL emits expression AST and has a deterministic parse/print boundar
   assert.deepEqual(parseSessionQL(printSessionQL(plan)), plan);
 });
 
+test("RFC G1 fixture is the parser and printer golden contract", async () => {
+  const fixtureUrl = new URL("../../../fixtures/sessionql/g1-text-ir.json", import.meta.url);
+  const fixture = JSON.parse(await readFile(fixtureUrl, "utf8")) as { sessionql: string; plan: unknown };
+  const plan = parseSessionQL(fixture.sessionql);
+  assert.deepEqual(plan, fixture.plan);
+  assert.deepEqual(parseSessionQL(printSessionQL(plan)), plan);
+});
+
+test("published capability profile matches SDK limits and least-privilege principals", async () => {
+  const capabilityUrl = new URL("../../../docs/sessionql/foundation-capabilities-v1.json", import.meta.url);
+  const published = JSON.parse(await readFile(capabilityUrl, "utf8"));
+  assert.deepEqual(published, FOUNDATION_CAPABILITIES_V1);
+  assert.equal(QUERY_LIMITS_V1.sqlMaxMemoryBytes, 256 * 1024 * 1024);
+  assert.equal(FOUNDATION_CAPABILITIES_V1.principals.skill.maximumScopes.includes("memory:approve"), false);
+  assert.equal(FOUNDATION_CAPABILITIES_V1.principals.browser.maximumScopes.includes("sql:read"), false);
+});
+
 test("pipeline separators inside string literals are preserved", () => {
   const plan = parseSessionQL('from events | search text "a|b" | limit 1');
   assert.equal(plan.stages[0].op, "search");
@@ -83,6 +102,10 @@ test("numeric filters and sorts use numeric rather than lexical order", async ()
     "from events | where globalSeq < 10 | sort by globalSeq desc | project globalSeq",
   );
   assert.deepEqual(result.rows, [{ globalSeq: 1 }, { globalSeq: 0 }]);
+  const projectedFirst = await createSesdb(engine).query(
+    "from events | project eventId | sort by globalSeq desc",
+  );
+  assert.deepEqual(projectedFirst.rows, [{ eventId: "event-2" }, { eventId: "event-10" }]);
 });
 
 test("search requires complete evidence and never searches opaque records", async () => {
@@ -107,14 +130,28 @@ test("search requires complete evidence and never searches opaque records", asyn
   assert.equal((await db.search("secret")).length, 0);
 });
 
-test("unsupported query capabilities fail explicitly", async () => {
-  const db = createSesdb(new MemoryEngine());
+test("structured stages execute and future capabilities fail explicitly", async () => {
+  const engine = new MemoryEngine();
+  await engine.request("appendBatch", { records: [
+    { sessionId, kind: 1, tsMs: 1, body: storedBody("tool.completed") },
+  ] });
+  const db = createSesdb(engine);
   await assert.rejects(db.query('from events | search hybrid "question"'), (error: unknown) => {
     assert.equal((error as { code?: string }).code, "unsupported_capability");
     return true;
   });
-  assert.throws(() => parseSessionQL("from events | group by sessionId"), SessionQLError);
-  assert.throws(() => parseSessionQL("from events | project event.unknown"), /unknown events field/);
+  const group = parseSessionQL("from events | group by sessionId");
+  assert.equal(group.stages[0].op, "group");
+  const summary = await db.query("from events | group by sessionId | summarize count() as total");
+  assert.deepEqual(summary.rows, [{ sessionId, total: 1 }]);
+  await assert.rejects(db.query('from events | where event.type matches "(?=tool)"'), (error: unknown) => {
+    assert.equal((error as { code?: string }).code, "type_error");
+    return true;
+  });
+  await assert.rejects(db.query('from events | match event.type = "tool.started" then event.type = "tool.completed"'), (error: unknown) => {
+    assert.equal((error as { code?: string }).code, "unsupported_capability"); return true;
+  });
+  assert.throws(() => parseSessionQL("from events | project event.unknown"), SessionQLError);
 });
 
 test("memory engine validates a complete batch before appending", async () => {

@@ -5,7 +5,7 @@
 use std::io::{ErrorKind, Read};
 
 use crate::error::Error;
-use crate::format::{DATA_START, MAX_FRAME_PAYLOAD};
+use crate::format::{decode_batch_payload, DATA_START, FRAME_FLAG_ZSTD_BATCH, MAX_FRAME_PAYLOAD};
 use crate::index::{FrameMeta, Index};
 use crate::record::StoredRecord;
 
@@ -48,7 +48,9 @@ pub fn recover_from(reader: &mut impl Read) -> Result<Recovered, Error> {
             },
             Err(e) => return Err(e.into()),
         }
-        let len = u32::from_le_bytes(len_buf);
+        let raw_len = u32::from_le_bytes(len_buf);
+        let is_batch = (raw_len & FRAME_FLAG_ZSTD_BATCH) != 0;
+        let len = raw_len & !FRAME_FLAG_ZSTD_BATCH;
         // A zero or oversized length is either a torn write or corruption; in
         // both cases this frame cannot be trusted — truncate here.
         if len == 0 || len > MAX_FRAME_PAYLOAD {
@@ -87,15 +89,39 @@ pub fn recover_from(reader: &mut impl Read) -> Result<Recovered, Error> {
 
         // 5. deserialize (CRC passed ⇒ bytes are as written; a failure here is
         //    a schema/version mismatch, which must be loud, not silent).
-        let stored: StoredRecord = postcard::from_bytes(&payload)
-            .map_err(|e| Error::Schema(format!("frame at offset {offset}: {e}")))?;
+        if is_batch {
+            let records = decode_batch_payload(&payload)
+                .map_err(|e| Error::Schema(format!("batch frame at offset {offset}: {e}")))?;
+            for (idx, stored) in records.iter().enumerate() {
+                index.push(
+                    stored.session_id,
+                    FrameMeta {
+                        seq: stored.seq,
+                        offset,
+                        payload_len: len,
+                        batch_index: Some(idx as u32),
+                    },
+                );
+                if stored.seq >= next_seq {
+                    next_seq = stored.seq + 1;
+                }
+            }
+        } else {
+            let stored: StoredRecord = postcard::from_bytes(&payload)
+                .map_err(|e| Error::Schema(format!("frame at offset {offset}: {e}")))?;
 
-        index.push(
-            stored.session_id,
-            FrameMeta { seq: stored.seq, offset, payload_len: len },
-        );
-        if stored.seq >= next_seq {
-            next_seq = stored.seq + 1;
+            index.push(
+                stored.session_id,
+                FrameMeta {
+                    seq: stored.seq,
+                    offset,
+                    payload_len: len,
+                    batch_index: None,
+                },
+            );
+            if stored.seq >= next_seq {
+                next_seq = stored.seq + 1;
+            }
         }
         offset += 8 + len as u64;
     }

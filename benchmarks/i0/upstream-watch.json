@@ -1,14 +1,23 @@
 {
-  "schemaVersion": "sesdb.upstream-watch/v1",
+  "schemaVersion": "sesdb.upstream-watch/v2",
   "frozenBaseline": "f25666800cda53d78b4304bcd793b6e65a5aad21",
-  "observedRevision": "098838513db3151334828b6fbefca588f8becd45",
-  "observedAt": "2026-09-01",
+  "productFrozenBaseline": "87f2e4b3c5d4f42a3fcb3a68e9b65da373ff4db4",
+  "observedRevision": "87f2e4b3c5d4f42a3fcb3a68e9b65da373ff4db4",
+  "observedAt": "2026-09-03",
   "movesBaseline": false,
   "observations": [
     { "id": "obelisk-130", "url": "https://github.com/tommy0103/obelisk/issues/130", "sesdbCoverage": "crates/sesdb-engine/tests/daemon_foundation.rs" },
     { "id": "same-mtime", "sesdbCoverage": "crates/sesdb-engine/tests/daemon_foundation.rs" },
     { "id": "layered-watcher", "sesdbCoverage": "crates/sesdb-engine/tests/daemon_foundation.rs" },
     { "id": "cjk-search", "sesdbCoverage": "crates/sesdb-engine/tests/daemon_foundation.rs" },
-    { "id": "kimi-discovery", "sesdbCoverage": "crates/sesdb-engine/tests/provider_conformance.rs" }
+    { "id": "kimi-discovery", "sesdbCoverage": "crates/sesdb-engine/tests/provider_conformance.rs" },
+    { "id": "obelisk-132", "url": "https://github.com/tommy0103/obelisk/issues/132", "sesdbCoverage": "planned" },
+    { "id": "obelisk-105", "url": "https://github.com/tommy0103/obelisk/issues/105", "sesdbCoverage": "planned" },
+    { "id": "obelisk-104", "url": "https://github.com/tommy0103/obelisk/issues/104", "sesdbCoverage": "crates/sesdb-engine/tests/daemon_foundation.rs" },
+    { "id": "obelisk-96", "url": "https://github.com/tommy0103/obelisk/issues/96", "sesdbCoverage": "packages/sesdb/test/sesdb.test.ts" },
+    { "id": "obelisk-94", "url": "https://github.com/tommy0103/obelisk/issues/94", "sesdbCoverage": "packages/sesdb/test/sesdb.test.ts" },
+    { "id": "obelisk-87", "url": "https://github.com/tommy0103/obelisk/issues/87", "sesdbCoverage": "crates/sesdb-engine/tests/daemon_foundation.rs" },
+    { "id": "obelisk-86", "url": "https://github.com/tommy0103/obelisk/issues/86", "sesdbCoverage": "benchmarks/i0/run-sesdb.mjs" },
+    { "id": "obelisk-76", "url": "https://github.com/tommy0103/obelisk/issues/76", "sesdbCoverage": "crates/sesdb-engine/tests/daemon_foundation.rs" }
   ]
 }

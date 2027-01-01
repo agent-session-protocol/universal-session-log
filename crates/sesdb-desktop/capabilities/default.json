@@ -1,0 +1,8 @@
+{
+  "identifier": "default",
+  "description": "Only the local Tauri origin may use the shell. The daemon UI uses same-origin HTTP.",
+  "windows": [
+    "main"
+  ],
+  "permissions": []
+}

@@ -122,6 +122,6 @@ test("CLI registry dispatch writes and verifies a v2 bundle", () => {
     assert.equal(verified.ok, true);
     assert.equal(verified.verified, 1);
     const formats = JSON.parse(execFileSync(process.execPath, ["--import", "tsx", "src/cli.ts", "list-formats"], { cwd: join(import.meta.dirname, ".."), encoding: "utf8" })) as { harnesses: Array<{ name: string }> };
-    assert.deepEqual(formats.harnesses.map(item => item.name), ["pi", "dimagent", "claude", "codex"]);
+    assert.deepEqual(formats.harnesses.map(item => item.name), ["pi", "dimagent", "claude", "codex", "kimi", "deepseek"]);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

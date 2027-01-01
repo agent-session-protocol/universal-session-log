@@ -49,3 +49,51 @@ fn empty_file_recovers_to_empty_store() {
     assert_eq!(s.session_count(), 0);
     assert_eq!(s.data_end(), DATA_START);
 }
+
+#[test]
+fn torn_zstd_batch_frame_at_every_cut_point_recovers_previous_frames() {
+    use usl_core::format::encode_batch_frame;
+    use usl_core::record::StoredRecord;
+
+    let session = sid("pi", "crash-batch");
+    let prefix_frames: Vec<Vec<u8>> = (0..2).map(|s| frame_for(s, session)).collect();
+    let batch_records: Vec<StoredRecord> = (2..6)
+        .map(|seq| StoredRecord {
+            seq,
+            session_id: session,
+            kind: 0xF0,
+            ts_ms: 1000 + seq,
+            body: format!("batch-payload-{seq}-with-extra-text-for-zstd").into_bytes(),
+        })
+        .collect();
+    let (batch_frame, _) = encode_batch_frame(&batch_records).unwrap();
+    let prefix_len: u64 = prefix_frames.iter().map(|f| f.len() as u64).sum();
+
+    for cut in 0..batch_frame.len() {
+        let dir = TempDir::new("crash-batch");
+        write_raw(&dir.db(), &prefix_frames, &batch_frame[..cut]);
+
+        let s = Store::open(dir.db(), StoreOpts::default()).unwrap();
+        assert_eq!(s.next_seq(), 2, "cut={cut}");
+        assert_eq!(s.data_end(), DATA_START + prefix_len, "cut={cut}");
+        assert_eq!(s.scan(&session, 0).unwrap().len(), 2, "cut={cut}");
+    }
+
+    // Complete batch frame recovers all 6 records cleanly.
+    let dir_full = TempDir::new("crash-batch-full");
+    write_raw(&dir_full.db(), &prefix_frames, &batch_frame);
+    let s = Store::open(dir_full.db(), StoreOpts::default()).unwrap();
+    assert_eq!(s.next_seq(), 6);
+    assert_eq!(s.scan(&session, 0).unwrap().len(), 6);
+
+    // Bit flip inside the Zstd batch frame payload truncates to the prior frame.
+    let mut bad_batch = batch_frame.clone();
+    let last = bad_batch.len() - 1;
+    bad_batch[last] ^= 0x55;
+    let dir_corrupt = TempDir::new("crash-batch-corrupt");
+    write_raw(&dir_corrupt.db(), &prefix_frames, &bad_batch);
+    let v = Store::verify(dir_corrupt.db()).unwrap();
+    assert_eq!(v.frame_count, 2);
+    assert_eq!(v.next_seq, 2);
+    assert_eq!(v.truncation_offset, Some(DATA_START + prefix_len));
+}

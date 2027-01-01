@@ -1,4 +1,4 @@
-# SESDB v0.2 beta
+# SESDB v0.4 alpha
 
 SesDB is a local, evidence-backed session database. The USL append log is the
 only durable authority; the bundled SQLite FTS5 database and Console are
@@ -39,9 +39,17 @@ await db.rebuildIndex();
 `createSesdb(engine)` and the authenticated NDJSON `sesdb-engine` remain
 compatible. Set `SESDB_TRANSPORT=stdio` for that development transport.
 
-This beta covers five-provider incremental indexing, bounded CJK-aware FTS5,
+This alpha covers five-provider incremental indexing, bounded CJK-aware FTS5,
 filtered sessions/timeline/evidence APIs, rebuild, the localhost-only SESDB
 Skill, and evidence-linked memory that remains invisible until explicitly
-approved. Analytics, semantic/vector search, subscriptions, SQL, Desktop, and
-automatic Skill discovery remain unavailable. The frozen five-provider I0 gate
-is passed; this does not claim complete product parity with Obelisk.
+approved. It also exposes the versioned SessionQL Query IR and authenticated
+structured query/explain routes with bounded, signed cursors. The daemon
+executes `where`, text `search`, `project`, `sort`, `limit`, `group`, and
+`summarize`; the TypeScript in-memory reference executor mirrors these stages
+for `events` in differential tests.
+
+An owner-only SQLite endpoint is available for alpha inspection with parser,
+authorizer, time, row-count, and response-size bounds; it does not yet use the
+roadmap's DuckDB snapshot engine. Analytics, semantic/vector search, subscriptions, Desktop,
+and automatic Skill discovery remain unavailable. The frozen five-provider I0
+gate is passed; this does not claim complete product parity with Obelisk.

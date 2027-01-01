@@ -40,6 +40,8 @@ pub struct CanonicalEventBody {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SourceCheckpoint {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tracking: Option<String>,
     pub version: u8,
     pub provider: String,
     pub source_path: String,

@@ -1,9 +1,20 @@
 //! Shared implementation for the compatible stdio engine and the local daemon.
+pub mod analytics;
+pub mod c1_routes;
+pub mod h_routes;
+pub mod ingest_batch;
+pub mod k2_routes;
+pub mod providers;
+pub mod read_pool;
+pub mod remote_sync;
+pub mod sql_sandbox;
+pub mod ui_routes;
 
 pub mod daemon;
 pub mod index;
 pub mod model;
 pub mod provider;
+pub mod query_engine;
 
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
@@ -61,3 +72,6 @@ impl Paths {
         Self::under(root)
     }
 }
+
+pub mod read_service;
+mod v7;

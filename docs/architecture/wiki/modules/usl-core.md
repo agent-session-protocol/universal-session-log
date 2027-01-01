@@ -1,11 +1,11 @@
 ---
 sources:
-  - crates/usl-core/src/format.rs 8a9230e382d8 Header encode_frame FORMAT_VERSION
-  - crates/usl-core/src/recover.rs af85206e88de recover_from Recovered
-  - crates/usl-core/src/store.rs cda9b6f609d1 Store append flush verify
+  - crates/usl-core/src/format.rs 5cbcdd14c13f Header encode_frame FORMAT_VERSION BATCH_MAGIC BATCH_VERSION ColumnarBatchV2
+  - crates/usl-core/src/recover.rs a61eed938140 recover_from Recovered
+  - crates/usl-core/src/store.rs e8e54553f81b Store append_batch append_group scan_frames_from flush verify
   - crates/usl-core/src/identity.rs c9e8baee2266 session_id source_sha256 SessionId
   - crates/usl-core/src/record.rs 7615544f8252 Record StoredRecord
-  - crates/usl-core/src/index.rs fae051218b8d Index FrameMeta
+  - crates/usl-core/src/index.rs d152a038f141 Index FrameMeta batch_index
   - crates/usl-core/src/error.rs dbab3d8b7001 Error
 covers:
   - crates/usl-core/
@@ -27,7 +27,9 @@ covers:
 
 ## 数据怎么流
 
-写入时，一条记录序列化成 payload，`encode_frame` 包成 `[len u32][crc32 u32][payload]` 追加到文件末尾；内存里同时维护 `Index`（session → 帧位置）。崩溃后重开，`recover_from` 从数据区顺序扫帧：长度越界/CRC 不符/半截帧都判为「撕裂」，截断到最后一个完整帧，索引由完整帧重放重建——所以对同一有效前缀，恢复结果逐字节确定。header（64 字节）只是冗余提示，写坏也能从数据区自愈。
+单条记录保持原有长度、CRC 和载荷布局。批量写入遇到多条记录或至少 4 KiB 的单条正文时，将数据按约 2 MiB 或 4096 条切分。长度字段最高位标记批帧。`USLB` v2 的 24 字节批头记录版本、编码、首序号、数量和未压缩长度。正文按列去重会话标识，再用 Zstd 压缩。CRC 覆盖整个物理载荷。
+
+读取兼容旧单帧和 v1 批帧。每条逻辑记录保留独立序号，索引记录物理偏移和批内位置。恢复时从 64 字节文件头之后重放，撕裂的物理帧整帧丢弃。批量追加与同步落盘分开，分组提交可共享一次同步。
 
 ## 改动指南
 
@@ -35,4 +37,4 @@ covers:
 - 改恢复语义看 `recover.rs` 的 `recover_from`——三条截断判定（`len==0`、`len > MAX_FRAME_PAYLOAD`、CRC 不符）是崩溃一致性的命门，动了要跑 `tests/crash.rs`（逐字节切点枚举）和 `tests/determinism.rs`。
 - 改 id 语义看 `identity.rs`：`session_id` 用长度前缀哈希身份元组，不是裸 id——这是防跨 harness 同 slug 撞 key 的关键。
 - 坑：`read_frame_at` 里每次读都重验 CRC（防读取路径静默损坏）；`encode_frame` 对超长 payload 返回 `Err` 而不是 panic（数据库不能因单条大记录崩）。
-- 测试门槛：`cargo test` 必须全绿（32 个，含 crash/determinism/corruption/boundary）。
+- `cargo test -p usl-core` 应覆盖批帧回读、截断、损坏和边界。另跑 SESDB 的 10k 冷建与重建测试，核对逻辑记录计数。

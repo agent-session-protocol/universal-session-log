@@ -1,0 +1,27 @@
+{
+  "mappingVersion": "1.0",
+  "issuer": "https://issuer.example.invalid",
+  "subjectClaim": "sub",
+  "principalKindClaim": "sesdb_principal_kind",
+  "scopeClaim": "scope",
+  "attributeClaims": {
+    "providers": "sesdb_providers",
+    "projects": "sesdb_projects",
+    "resourceLabels": "sesdb_resource_labels"
+  },
+  "example": {
+    "claims": {
+      "sub": "fixture-user",
+      "sesdb_principal_kind": "skill",
+      "scope": "query:read evidence:redacted memory:propose",
+      "sesdb_providers": ["codex", "kimi"],
+      "sesdb_projects": ["fixture"],
+      "sesdb_resource_labels": ["public"]
+    },
+    "expectedPrincipal": {
+      "id": "fixture-user",
+      "kind": "skill"
+    }
+  },
+  "remoteLoginAvailable": false
+}
