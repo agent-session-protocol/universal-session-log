@@ -698,5 +698,25 @@ async fn w2c_covering_join_opaque_invariance_and_synchronous_gc() {
     drop(lease);
     assert!(!old.exists());
     http(&d, "/daemon/stop", json!({}));
+    drop(r);
+    // Stop acknowledges the request before the asynchronous server and writer
+    // have closed their SQLite handles. Windows forbids unlinking open files.
+    #[cfg(windows)]
+    {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            match fs::remove_dir_all(&root) {
+                Ok(()) => return,
+                Err(e)
+                    if matches!(e.raw_os_error(), Some(5 | 32 | 145))
+                        && Instant::now() < deadline =>
+                {
+                    tokio::time::sleep(Duration::from_millis(25)).await;
+                }
+                Err(e) => panic!("fixture cleanup failed after daemon shutdown: {e}"),
+            }
+        }
+    }
+    #[cfg(not(windows))]
     fs::remove_dir_all(root).unwrap();
 }

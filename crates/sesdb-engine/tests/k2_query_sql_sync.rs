@@ -1289,6 +1289,10 @@ fn w2c_analytics_tracks_revisions_and_event_prefix_collisions() {
         )
         .is_err());
     }
+    // Release SQLite handles before removing the fixture tree on Windows.
+    drop(pool);
+    drop(sidecar);
+    drop(store);
     std::fs::remove_dir_all(&root).unwrap();
 }
 
@@ -1340,6 +1344,10 @@ fn w2c_dense_public_join_is_covering_for_event_ids_and_star() {
         );
         assert_eq!(query(sql).rows[0][1], 4096);
     }
+    // Release SQLite handles before removing the fixture tree on Windows.
+    drop(pool);
+    drop(sidecar);
+    drop(store);
     std::fs::remove_dir_all(&root).unwrap();
 }
 

@@ -1587,6 +1587,9 @@ fn w6b_cross_engine_exchange() {
         }
         assert!(!root.join("escape").exists());
     }
+    drop(pool);
+    drop(sidecar);
+    drop(store);
     fs::remove_dir_all(root).unwrap();
 }
 
