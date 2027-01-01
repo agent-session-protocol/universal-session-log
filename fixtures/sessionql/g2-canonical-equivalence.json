@@ -1,0 +1,13 @@
+{
+  "id": "G2",
+  "description": "Codex and Pi native records normalize to the same canonical sequence after source identity fields are removed.",
+  "sources": ["codex", "pi"],
+  "sessionql": "from events | where sessionId = $session | project event.type, message.role, tool.status | sort by event.globalSeq asc",
+  "expected": [
+    { "event.type": "message.completed", "message.role": "user" },
+    { "event.type": "tool.requested", "tool.status": "pending" },
+    { "event.type": "approval.decided", "tool.status": "allowed" },
+    { "event.type": "tool.completed", "tool.status": "completed" },
+    { "event.type": "message.completed", "message.role": "assistant" }
+  ]
+}

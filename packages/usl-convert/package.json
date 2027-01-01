@@ -1,7 +1,7 @@
 {
   "name": "@agent-session-protocol/usl-convert",
-  "version": "0.2.0-alpha.0",
-  "description": "Cross-harness agent session conversion (ASP reference): pi <-> dimagent <-> claude <-> codex via the asp-bundle",
+  "version": "0.3.0-alpha.0",
+  "description": "Evidence-preserving ASP session conversion for Pi, Dimagent, Claude Code, Codex, Kimi Code, and DeepSeek Harness",
   "type": "module",
   "license": "MIT",
   "repository": {
@@ -33,9 +33,11 @@
     "build": "tsc -p tsconfig.build.json",
     "check": "npm run typecheck && npm test",
     "cli": "node --import tsx src/cli.ts",
+    "browser-engine": "node scripts/build-browser-engine.mjs --write",
+    "browser-engine:check": "node scripts/build-browser-engine.mjs --check",
     "prepack": "npm run check && npm run build"
   },
-  "dependencies": {},
+  "dependencies": { "fzstd": "^0.1.1" },
   "devDependencies": {
     "@types/node": "^24.0.0",
     "tsx": "^4.23.1",

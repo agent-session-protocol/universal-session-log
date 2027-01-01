@@ -1,41 +1,45 @@
 ---
-generated: cargo build ; npx -y knip@5 --reporter json --include files,exports,cycles (per TS package; cycles include unsupported) ; npx -y knip@5 --reporter json (per TS package) ; code-map
-generated-at: cd30a198a160afa854b4e83bb6f58e9fd4aaeb6a
+generated: cargo test --workspace + cargo build --release --bin sesdbd + npx -y knip@5 --reporter json (per package) + code-map
+generated-at: 0253989931361493709ab12fa9aedd79a917fe45
 ---
 
 # 体检报告
 
+本轮以拟交付源文件为扫描对象，历史改动次数取自合并前的公开基线。生成标记指向该基线，便于干净提交后复查。
+
 ## 死代码
 
-- Rust（usl-core / usl-capture / usl-fuse / sesdb-engine）：`cargo build` 无 `dead_code` 告警。`cargo +nightly udeps` 未运行（本机无 nightly 工具链）。
-- TS SESDB SDK：knip 报 `scripts/smoke-packed-install.mjs` 为未使用文件，但该脚本由 GitHub CI 直接调用，不计为死代码。
-- TS Hosted Site：knip 报 `site/lib/cn.ts` 为未使用文件；以文件名与导出名 `cn` 全仓复核后，除定义本身外无引用，确认为 1 个死文件。
+Rust 工作区测试和构建未见 dead_code 告警。未安装 nightly，未运行 cargo-udeps。knip 5 的三个包报告排除 dist 后有 30 条未使用导出提示。文件级复核发现 `site/lib/cn.ts` 只重导出 cnfast，在站点组件和路由中未找到引用。
 
 ### 疑似（存在动态引用痕迹，需人工确认）
 
-2 个文件：SESDB 的 `scripts/smoke-packed-install.mjs` 由 `.github/workflows/ci.yml` 直接调用；Site 的 `public/console-mode.js` 由 `app/console/layout.tsx` 以静态脚本加载。两者都属于工具无法解析的动态入口。knip 对 e-session-convert 报出 26 个未使用导出/类型，Site 另报 3 个公开导出/类型；这 29 个 `deadExports` 作为 API 面保留，不按死文件计数。
+`packages/sesdb/scripts/smoke-packed-install.mjs` 由 CI 调用。`site/public/console-mode.js` 由 `site/app/console/layout.tsx` 以静态 URL 加载。两者均保留。
 
 ## 循环依赖
 
-knip v5 在当前环境拒绝固定命令中的 `cycles` include（`Invalid issue type: cycles`），因此 knip 循环检查未运行。作为降级证据，code-map 中 TS 相对导入单向：SDK → engine client，Site App → Demo adapter，未发现环；Rust workspace 的 crate 依赖为 sesdb-engine → usl-core 与 usl-fuse → usl-capture → usl-core，未发现环。
+knip 5 不接受 cycles 参数。用 code-map 对 74 个 TS/TSX 源文件的静态导入图做深度优先检查，发现 2 条回边。未覆盖 Rust 模块内调用。
+
+- packages/sesdb/src/cli-init.ts → packages/sesdb/src/trace-cli.ts → packages/sesdb/src/index.ts → packages/sesdb/src/cli-init.ts
+
+- packages/sesdb/src/trace-cli.ts → packages/sesdb/src/index.ts → packages/sesdb/src/trace-cli.ts
 
 ## 高危热点
 
-12 个月 churn×当前行数的前 10 个源文件如下。Hosted 首页的改动次数最高，而转换器因文件大且多次调整占据其余高位；这是年轻仓库的集中开发区，不代表已发生故障。
+按公开基线近 12 个月修改次数乘以当前源码行数排序。该指标反映复核成本。
 
-| 文件 | 12 个月改动次数 | 行数 |
+| 文件 | 修改次数 | 行数 |
 |---|---:|---:|
-| `site/app/(home)/page.tsx` | 8 | 180 |
-| `packages/usl-convert/src/codex.ts` | 3 | 414 |
-| `packages/usl-convert/src/dimagent.ts` | 3 | 400 |
-| `site/app/console/App.tsx` | 2 | 507 |
-| `packages/usl-convert/src/pi.ts` | 3 | 331 |
-| `packages/usl-convert/src/claude.ts` | 3 | 289 |
-| `packages/usl-convert/src/cli.ts` | 3 | 212 |
-| `packages/usl-convert/src/asp-schema/agent-session-contracts.ts` | 1 | 423 |
-| `packages/usl-convert/test/dimagent.test.ts` | 3 | 121 |
-| `site/app/console/api.ts` | 1 | 332 |
+| `crates/sesdb-engine/src/index.rs` | 3 | 3916 |
+| `crates/sesdb-engine/src/daemon.rs` | 4 | 2744 |
+| `packages/sesdb/src/index.ts` | 3 | 1722 |
+| `crates/sesdb-engine/src/provider.rs` | 2 | 2133 |
+| `packages/sesdb/src/cli.ts` | 3 | 1141 |
+| `packages/usl-convert/src/claude.ts` | 4 | 627 |
+| `packages/usl-convert/src/pi.ts` | 4 | 550 |
+| `packages/usl-convert/src/codex.ts` | 4 | 440 |
+| `packages/usl-convert/src/dimagent.ts` | 4 | 402 |
+| `crates/usl-core/src/store.rs` | 2 | 765 |
 
 ## 断点
 
-0 条。code-map 对 e-session-convert、SESDB SDK 和 Site 的 TS/TSX 文件解析无 `error`，相对导入无 `unresolved`。模板字符串动态导入对静态解析不可见，盲区靠死文件复核与工人边界回报兜底。
+code-map 在上述源码范围发现 0 个解析失败或未解析的相对导入。模板字符串动态导入对静态解析不可见，需结合入口复核和运行测试。

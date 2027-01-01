@@ -1,0 +1,32 @@
+[package]
+name = "sesdb-desktop"
+version = "0.4.0-alpha.0"
+description = "Native WebKit host for the local SESDB Workbench"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[build-dependencies]
+tauri-build = "2.6"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2.11", default-features = false, features = ["wry", "tray-icon", "custom-protocol"] }
+tempfile = "3"
+ureq = { version = "3", default-features = false }
+
+[features]
+smoke-test = ["tauri/test"]
+
+[dev-dependencies]
+tauri = { version = "2.11", default-features = false, features = ["test"] }
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+codegen-units = 1
+opt-level = "s"
+lto = "thin"
+strip = "symbols"

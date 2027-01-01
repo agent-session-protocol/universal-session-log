@@ -299,9 +299,10 @@ function validateMessageEvent(type: AgentSessionEventType, payload: unknown): vo
 }
 function validateMessage(value: unknown): void {
   if (!plain(value)) throw new Error("invalid nested message");
-  exact(value, ["role", "content", "toolCallId", "toolResultId", "toolName", "details", "isError", "timestamp", "api", "provider", "model", "usage", "stopReason", "error", "thinking", "contentTypes", "markers", "modelPresent", "usageKeys", "byteLength"], "message");
+  exact(value, ["role", "content", "toolCallId", "toolResultId", "toolName", "details", "isError", "timestamp", "api", "provider", "model", "usage", "stopReason", "error", "thinking", "contentTypes", "markers", "modelPresent", "usageKeys", "byteLength", "responseId", "responseModel", "rawStopReason", "errorMessage"], "message");
   if (value.role !== undefined && !["system", "user", "assistant", "tool", "toolResult", "unknown"].includes(String(value.role))) throw new Error("invalid message role");
-  for (const key of ["toolCallId", "toolResultId", "toolName", "api", "provider", "stopReason"] as const) if (value[key] !== undefined && !bounded(value[key], 1024)) throw new Error(`invalid message ${key}`);
+  for (const key of ["toolCallId", "toolResultId", "toolName", "api", "provider", "stopReason", "responseId", "responseModel", "rawStopReason"] as const) if (value[key] !== undefined && !bounded(value[key], 1024)) throw new Error(`invalid message ${key}`);
+  if (value.errorMessage !== undefined && !bounded(value.errorMessage, 8192)) throw new Error("invalid message errorMessage");
   if (value.model !== undefined && typeof value.model !== "string" && !plain(value.model)) throw new Error("invalid message model");
   if (value.isError !== undefined && typeof value.isError !== "boolean") throw new Error("invalid message isError");
   if (value.modelPresent !== undefined && typeof value.modelPresent !== "boolean") throw new Error("invalid message modelPresent");

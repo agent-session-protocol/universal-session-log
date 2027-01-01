@@ -1,0 +1,135 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://query.usl.dev/schema/query-plan-v1.json",
+  "title": "QueryPlanV1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["irVersion", "asp", "source", "stages", "parameters", "mode"],
+  "properties": {
+    "irVersion": { "const": "1.0" },
+    "asp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["eventSchema", "projection"],
+      "properties": {
+        "eventSchema": { "type": "string", "minLength": 1 },
+        "projection": { "type": "string", "minLength": 1 }
+      }
+    },
+    "source": { "enum": ["sessions", "events", "turns", "messages", "tools", "approvals", "artifacts", "chunks", "lineage", "insights"] },
+    "stages": { "type": "array", "items": { "$ref": "#/$defs/stage" } },
+    "parameters": { "type": "array", "items": { "$ref": "#/$defs/parameter" } },
+    "mode": { "enum": ["batch", "subscription"] }
+  },
+  "$defs": {
+    "parameter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "type", "required"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+        "type": { "enum": ["string", "number", "boolean", "timestamp", "duration", "string[]", "number[]"] },
+        "required": { "type": "boolean" }
+      }
+    },
+    "value": {
+      "oneOf": [
+        {
+          "type": "object", "additionalProperties": false,
+          "required": ["kind", "value"],
+          "properties": {
+            "kind": { "const": "literal" },
+            "value": { "anyOf": [
+              { "type": ["string", "number", "boolean", "null"] },
+              { "type": "array", "items": { "type": "string" } },
+              { "type": "array", "items": { "type": "number" } }
+            ] },
+            "valueType": { "enum": ["timestamp", "duration"] }
+          }
+        },
+        {
+          "type": "object", "additionalProperties": false,
+          "required": ["kind", "name"],
+          "properties": { "kind": { "const": "parameter" }, "name": { "type": "string" } }
+        },
+        {
+          "type": "object", "additionalProperties": false,
+          "required": ["kind", "path"],
+          "properties": { "kind": { "const": "field" }, "path": { "type": "string" } }
+        }
+      ]
+    },
+    "expression": {
+      "oneOf": [
+        {
+          "type": "object", "additionalProperties": false,
+          "required": ["kind", "operator", "left", "right"],
+          "properties": { "kind": { "const": "compare" }, "operator": { "enum": ["=", "!=", "<", "<=", ">", ">="] }, "left": { "$ref": "#/$defs/value" }, "right": { "$ref": "#/$defs/value" } }
+        },
+        {
+          "type": "object", "additionalProperties": false,
+          "required": ["kind", "left", "right"],
+          "properties": { "kind": { "const": "in" }, "negated": { "type": "boolean" }, "left": { "$ref": "#/$defs/value" }, "right": { "$ref": "#/$defs/value" } }
+        },
+        {
+          "type": "object", "additionalProperties": false,
+          "required": ["kind", "value"],
+          "properties": { "kind": { "const": "null" }, "negated": { "type": "boolean" }, "value": { "$ref": "#/$defs/value" } }
+        },
+        {
+          "type": "object", "additionalProperties": false,
+          "required": ["kind", "item"],
+          "properties": { "kind": { "const": "not" }, "item": { "$ref": "#/$defs/expression" } }
+        },
+        {
+          "type": "object", "additionalProperties": false,
+          "required": ["kind", "value", "pattern"],
+          "properties": { "kind": { "const": "matches" }, "value": { "$ref": "#/$defs/value" }, "pattern": { "$ref": "#/$defs/value" } }
+        },
+        {
+          "type": "object", "additionalProperties": false,
+          "required": ["kind", "value", "start", "end"],
+          "properties": { "kind": { "const": "between" }, "value": { "$ref": "#/$defs/value" }, "start": { "$ref": "#/$defs/value" }, "end": { "$ref": "#/$defs/value" } }
+        },
+        {
+          "type": "object", "additionalProperties": false,
+          "required": ["kind", "items"],
+          "properties": { "kind": { "enum": ["and", "or"] }, "items": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/expression" } } }
+        }
+      ]
+    },
+    "stage": {
+      "oneOf": [
+        { "type": "object", "additionalProperties": false, "required": ["op", "expression"], "properties": { "op": { "const": "where" }, "expression": { "$ref": "#/$defs/expression" } } },
+        { "type": "object", "additionalProperties": false, "required": ["op", "kind", "query", "hitsPerSession"], "properties": { "op": { "const": "search" }, "kind": { "enum": ["text", "semantic", "hybrid"] }, "query": { "$ref": "#/$defs/value" }, "fields": { "type": "array", "items": { "type": "string" } }, "language": { "$ref": "#/$defs/value" }, "hitsPerSession": { "type": "integer", "minimum": 1, "maximum": 20 }, "recencyBoost": { "type": "string" } } },
+        { "type": "object", "additionalProperties": false, "required": ["op", "pattern"], "properties": { "op": { "const": "match" }, "pattern": { "$ref": "#/$defs/pattern" } } },
+        { "type": "object", "additionalProperties": false, "required": ["op", "edges", "direction", "minDepth", "maxDepth"], "properties": { "op": { "const": "traverse" }, "edges": { "type": "array", "items": { "enum": ["fork", "resume", "handoff", "subagent"] } }, "direction": { "enum": ["out", "in", "both"] }, "minDepth": { "type": "integer", "minimum": 0 }, "maxDepth": { "type": "integer", "minimum": 0, "maximum": 8 } } },
+        { "type": "object", "additionalProperties": false, "required": ["op", "keys"], "properties": { "op": { "const": "group" }, "keys": { "type": "array", "items": { "type": "string" } } } },
+        { "type": "object", "additionalProperties": false, "required": ["op", "values"], "properties": { "op": { "const": "summarize" }, "values": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/aggregate" } } } },
+        { "type": "object", "additionalProperties": false, "required": ["op", "fields"], "properties": { "op": { "const": "project" }, "fields": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/projection" } } } },
+        { "type": "object", "additionalProperties": false, "required": ["op", "keys"], "properties": { "op": { "const": "sort" }, "keys": { "type": "array", "minItems": 1, "items": { "type": "object", "additionalProperties": false, "required": ["field", "direction"], "properties": { "field": { "type": "string" }, "direction": { "enum": ["asc", "desc"] } } } } } },
+        { "type": "object", "additionalProperties": false, "required": ["op", "count"], "properties": { "op": { "const": "limit" }, "count": { "type": "integer", "minimum": 0, "maximum": 1000 } } }
+      ]
+    },
+    "aggregate": {
+      "type": "object", "additionalProperties": false, "required": ["function", "as"],
+      "properties": { "function": { "enum": ["count", "count_distinct", "min", "max", "sum", "avg", "p50", "p95"] }, "field": { "type": "string" }, "as": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" } }
+    },
+    "projection": {
+      "oneOf": [
+        { "type": "object", "additionalProperties": false, "required": ["kind", "path"], "properties": { "kind": { "const": "field" }, "path": { "type": "string" }, "as": { "type": "string" } } },
+        { "type": "object", "additionalProperties": false, "required": ["kind", "name"], "properties": { "kind": { "const": "aggregate" }, "name": { "type": "string" }, "as": { "type": "string" } } }
+      ]
+    },
+    "pattern": {
+      "type": "object", "additionalProperties": false, "required": ["partitionBy", "terms"],
+      "properties": { "partitionBy": { "type": "array", "minItems": 1, "items": { "type": "string" } }, "terms": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/patternTerm" } }, "within": { "type": "string", "pattern": "^[0-9]+(ms|s|m|h|d)$" } }
+    },
+    "patternTerm": {
+      "oneOf": [
+        { "type": "object", "additionalProperties": false, "required": ["kind", "relation", "predicate"], "properties": { "kind": { "const": "event" }, "relation": { "enum": ["first", "next", "then"] }, "bind": { "type": "string" }, "predicate": { "$ref": "#/$defs/expression" } } },
+        { "type": "object", "additionalProperties": false, "required": ["kind", "relation", "predicate", "until"], "properties": { "kind": { "const": "absenceUntil" }, "relation": { "enum": ["next", "then"] }, "predicate": { "$ref": "#/$defs/expression" }, "until": { "type": "object", "additionalProperties": false, "required": ["predicate"], "properties": { "bind": { "type": "string" }, "predicate": { "$ref": "#/$defs/expression" } } } } }
+      ]
+    }
+  }
+}

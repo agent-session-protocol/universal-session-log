@@ -7,7 +7,7 @@ import {
   type AgentTool,
   type ContentBlock,
 } from "./asp-schema/agent-session-contracts.js";
-import { makeBundle, makeSourceArtifact, makeSourceProvenance, sha256Of, type FidelityAxis, type SessionBundle } from "./bundle.js";
+import { HARNESSES, makeBundle, makeSourceArtifact, makeSourceProvenance, sha256Of, type FidelityAxis, type SessionBundle } from "./bundle.js";
 import { EvidenceBuilder, importSourceFor, type EmitOptions } from "./evidence.js";
 import { buildSnapshot } from "./materialize.js";
 
@@ -263,7 +263,7 @@ export interface CodexExportResult {
  * harness import, e.g. pi→codex) the fields are synthesized and declared loss.
  */
 export function exportCodexSession(bundle: SessionBundle): CodexExportResult {
-  if (!(EXPORTABLE_HARNESSES as readonly string[]).includes(bundle.native.harness)) {
+  if (!(HARNESSES as readonly string[]).includes(bundle.native.harness)) {
     throw new Error(`unsupported source harness for codex export: ${String(bundle.native.harness)}`);
   }
   const loss: string[] = [];
@@ -282,9 +282,10 @@ export function exportCodexSession(bundle: SessionBundle): CodexExportResult {
     payload: {
       id: sessionId,
       cwd: str(metaValue.cwd) ?? cwd ?? null,
-      cli_version: str(metaValue.cli_version) ?? null,
+      cli_version: str(metaValue.cli_version) ?? "0.0.0",
+      source: metaValue.source ?? "cli",
       instructions: metaValue.instructions ?? null,
-      model_provider: str(metaValue.model_provider) ?? null,
+      model_provider: str(metaValue.model_provider) ?? "openai",
       originator: str(metaValue.originator) ?? "codex_cli_rs",
       timestamp: metaTimestamp,
     },
@@ -315,24 +316,48 @@ export function exportCodexSession(bundle: SessionBundle): CodexExportResult {
     const msgs = byRun.get(runId)!;
     const ctx = turnCtxByRun.get(runId);
     const ctxValue = ctx ?? {};
+    const digest = stableId([sessionId, runId]);
+    const turnId = str(ctxValue.turn_id) ??
+      `${digest.slice(0, 8)}-${digest.slice(8, 12)}-4${digest.slice(13, 16)}-8${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
+    const event = (timestamp: string, payload: Record) =>
+      lines.push(JSON.stringify({ timestamp, type: "event_msg", payload }));
+    event(msgs[0]!.createdAt, {
+      type: "task_started", turn_id: turnId, collaboration_mode_kind: "default",
+      started_at: Math.floor(Date.parse(msgs[0]!.createdAt) / 1000),
+    });
     lines.push(JSON.stringify({
       timestamp: msgs[0]!.createdAt,
       type: "turn_context",
       payload: {
+        turn_id: turnId,
         cwd: str(ctxValue.cwd) ?? cwd ?? null,
         approval_policy: str(ctxValue.approval_policy) ?? "never",
-        sandbox_policy: ctxValue.sandbox_policy ?? { mode: "workspace-write" },
-        model: str(ctxValue.model) ?? null,
+        sandbox_policy: ctxValue.sandbox_policy ?? { type: "read-only" },
+        model: str(ctxValue.model) ?? "gpt-5-codex",
         summary: str(ctxValue.summary) ?? "auto",
       },
     }));
     if (!ctx) loss.push(`run ${runId}: turn_context synthesized (model unknown)`);
 
+    // The app-server reads visible turns from event_msg. Model history
+    // comes from response_item, so both views must describe the same turn.
+    let lastAgentMessage: string | null = null;
     for (const m of msgs) {
       for (const item of messageToResponseItems(m, loss, toolByCallId)) {
         lines.push(JSON.stringify({ timestamp: m.createdAt, type: "response_item", payload: item }));
+        if (item.type !== "message") continue;
+        const message = m.blocks.filter(b => b.type === "text").map(b => b.text).join("\n");
+        if (m.role === "user") {
+          event(m.createdAt, { type: "user_message", message, images: [], local_images: [], text_elements: [] });
+        } else {
+          lastAgentMessage = message;
+          event(m.createdAt, { type: "agent_message", message });
+        }
       }
     }
+    const end = msgs[msgs.length - 1]!.createdAt;
+    event(end, { type: "task_complete", turn_id: turnId, last_agent_message: lastAgentMessage,
+      completed_at: Math.floor(Date.parse(end) / 1000) });
   }
 
   // event_msg (token_count / turn_aborted) from evidence, appended after the

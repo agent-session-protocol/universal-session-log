@@ -1,0 +1,25 @@
+query         = "from", source, { "|", stage } ;
+source        = "sessions" | "events" | "turns" | "messages" | "tools"
+              | "approvals" | "artifacts" | "chunks" | "lineage" | "insights" ;
+stage         = where | search | match | traverse | group | summarize
+              | project | sort | limit ;
+where         = "where", expression ;
+search        = "search", ("text" | "semantic" | "hybrid"), value,
+                { search_option } ;
+search_option = "in", field_list | "language", value
+              | "recency_boost", duration | "top", integer ;
+match         = "match", [ "partition", "by", field_list ], pattern ;
+traverse      = "traverse", edge_set,
+                [ "direction", ("out" | "in" | "both") ],
+                [ "depth", integer, "..", integer ] ;
+group         = "group", "by", field_list ;
+summarize     = "summarize", aggregate_list ;
+project       = "project", projection_list ;
+sort          = "sort", "by", sort_list ;
+limit         = "limit", integer ;
+value         = string | number | boolean | null | timestamp | duration
+              | parameter | array ;
+parameter     = "$", identifier ;
+
+(* Expression, pattern, aggregate and lexical productions are normative in
+   RFC 0001 sections 3.2-3.6. Strings use JSON escaping. *)

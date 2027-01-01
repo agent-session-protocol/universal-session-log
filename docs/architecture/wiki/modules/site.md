@@ -1,7 +1,9 @@
 ---
 sources:
-  - site/app/console/App.tsx b91aafd1a769 App
-  - site/app/console/api.ts 95d2f2e34691 fetchDashboard fetchSessionDetail fetchGlobalAnalytics
+  - site/public/console-mode.js 1470004ef28b demo
+  - crates/sesdb-engine/src/ui_routes.rs ed198b9afc9b storage/verify
+  - site/app/console/App.tsx c7bb5cd6debe App
+  - site/app/console/api.ts 47e11f080a51 fetchDashboard fetchSessionDetail fetchGlobalAnalytics storage/verify
   - site/lib/source.ts a516b27ff313 source getLLMText
   - site/app/(home)/page.tsx 8002382c3d88 HomePage
 covers:
@@ -24,6 +26,8 @@ covers:
 ## 数据怎么流
 
 首页和文档路由 Next.js 在构建时读取 MDX 内容，生成静态页、搜索数据和 LLM 文本端点。Console 组件通过 `api.ts` 的 adapter 边界调用 `fetchDashboard`、`fetchSessionDetail` 和 `fetchGlobalAnalytics`。同一份静态导出可由本地 daemon 注入 `mode="daemon"` 并读取 localhost API，同时展示 generation、watermark、provider、degraded 与 rebuilding 状态；但仓库发布的 `site/public/console-mode.js` 永久写死 `mode="demo"`，Hosted 构建只复制、筛选和聚合内建样例，不探测 localhost，也不触达 SDK、daemon 或 usl-core。
+
+本机 Site 仪表盘经同源工作台入口获取 CSRF 令牌，完整性检查只调用固定的校验动作。线上演示不会进入这条路径。与 Site 相邻的[双模工作台](sesdb.md)支持 daemon 实时模式和离线 Viewer，macOS arm64 上的 Tauri 2 原生窗口加载本机工作台。
 
 ## 改动指南
 

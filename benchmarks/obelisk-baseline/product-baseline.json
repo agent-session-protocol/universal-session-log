@@ -1,0 +1,42 @@
+{
+  "schemaVersion": "sesdb.obelisk-product-baseline/v1",
+  "legacyBaseline": {
+    "revision": "f25666800cda53d78b4304bcd793b6e65a5aad21",
+    "manifest": "benchmarks/obelisk-baseline/baseline.json",
+    "gate": "I0"
+  },
+  "productBaseline": {
+    "repository": "https://github.com/tommy0103/obelisk",
+    "revision": "87f2e4b3c5d4f42a3fcb3a68e9b65da373ff4db4",
+    "frozenAt": "2026-09-03",
+    "role": "product-parity-baseline",
+    "licenseBoundary": "clean-room-black-box-behavior-only"
+  },
+  "statusVocabulary": ["delivered", "specified", "planned", "unsupported"],
+  "journeys": [
+    { "id": "sessions", "obelisk": "delivered", "sesdb": "planned", "evidence": [] },
+    { "id": "memory", "obelisk": "delivered", "sesdb": "delivered", "evidence": ["crates/sesdb-engine/tests/i0_journey.rs", "packages/sesdb/console/index.html"] },
+    { "id": "activity", "obelisk": "delivered", "sesdb": "planned", "evidence": [] },
+    { "id": "recap", "obelisk": "delivered", "sesdb": "planned", "evidence": [] },
+    { "id": "settings", "obelisk": "delivered", "sesdb": "planned", "evidence": [] },
+    { "id": "desktop-macos-arm64", "obelisk": "delivered", "sesdb": "planned", "evidence": [] },
+    { "id": "desktop-macos-x64", "obelisk": "specified", "sesdb": "planned", "evidence": [] },
+    { "id": "desktop-windows-x64", "obelisk": "specified", "sesdb": "planned", "evidence": [] },
+    { "id": "desktop-linux-x64", "obelisk": "specified", "sesdb": "planned", "evidence": [] },
+    { "id": "skill-lifecycle", "obelisk": "delivered", "sesdb": "planned", "evidence": [] },
+    { "id": "kimi-conversion", "obelisk": "unsupported", "sesdb": "planned", "evidence": [] },
+    { "id": "deepseek-conversion", "obelisk": "unsupported", "sesdb": "planned", "evidence": [] }
+  ],
+  "gate": {
+    "milestone": "Product Parity",
+    "status": "in-progress",
+    "epic": 28,
+    "missing": [
+      "isolated-home-black-box-journey",
+      "five-view-desktop",
+      "three-platform-installers",
+      "converter-kimi-deepseek"
+    ],
+    "evidence": ["docs/research/2026-09-sesdb-product-query-roadmap.md"]
+  }
+}

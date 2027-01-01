@@ -1,6 +1,6 @@
 [package]
 name = "sesdb-engine"
-version = "0.3.0-alpha.0"
+version = "0.4.0-alpha.0"
 edition = "2021"
 description = "SesDB durable USL engine NDJSON RPC daemon"
 license = "MIT OR Apache-2.0"
@@ -10,14 +10,21 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 usl-core = { path = "../usl-core" }
 fs2 = "0.4"
+libc = "0.2"
 axum = "0.8"
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 hex = "0.4"
+hmac = "0.12"
 notify = "8"
 rand = "0.9"
-rusqlite = { version = "0.32", features = ["bundled"] }
+regex = "1"
+rusqlite = { version = "0.32", features = ["bundled", "backup", "hooks","functions"] }
 sha2 = "0.10"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "sync", "time"] }
 walkdir = "2"
 zstd = "0.13"
+usl-query = { path = "../usl-query" }
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }

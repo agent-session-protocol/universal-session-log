@@ -1,0 +1,25 @@
+{
+  "apiVersion": "query.usl.dev/v1",
+  "irVersions": ["1.0"],
+  "asp": { "eventSchema": ["1.0"], "projection": ["1.1"] },
+  "sources": ["sessions", "events", "turns", "messages", "tools", "approvals", "artifacts", "chunks", "lineage", "insights"],
+  "stages": ["where", "search:text", "project", "sort", "limit", "group", "summarize"],
+  "indexes": ["structured", "fulltext", "lineage", "analytics"],
+  "limits": {
+    "defaultPageSize": 100,
+    "maxPageSize": 1000,
+    "maxSnapshotScanRows": 100000,
+    "queryTimeoutMs": 10000,
+    "maxTraverseDepth": 8,
+    "maxVectorCandidates": 200,
+    "subscriptionBuffer": 1024,
+    "sqlMaxRows": 10000,
+    "sqlMaxMemoryBytes": 268435456
+  },
+  "principals": {
+    "owner": { "maximumScopes": ["query:read", "evidence:redacted", "evidence:raw", "memory:propose", "memory:approve", "settings:write", "index:write", "sql:read"] },
+    "desktop": { "maximumScopes": ["query:read", "evidence:redacted", "evidence:raw", "memory:propose", "memory:approve", "settings:write", "index:write"] },
+    "browser": { "maximumScopes": ["query:read", "evidence:redacted", "memory:propose"] },
+    "skill": { "maximumScopes": ["query:read", "evidence:redacted", "memory:propose"] }
+  }
+}

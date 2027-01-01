@@ -1,0 +1,24 @@
+{
+  "id": "G1",
+  "sessionql": "from tools | where tool.name = $name and tool.status in [\"failed\",\"denied\"] | project sessionId, turnId, toolCallId, tool.status | sort by sessionId asc, toolCallId asc | limit 50",
+  "parameters": { "name": { "type": "string", "value": "shell" } },
+  "plan": {
+    "irVersion": "1.0",
+    "asp": { "eventSchema": "1.0", "projection": "1.1" },
+    "source": "tools",
+    "stages": [
+      { "op": "where", "expression": { "kind": "and", "items": [
+        { "kind": "compare", "operator": "=", "left": { "kind": "field", "path": "tool.name" }, "right": { "kind": "parameter", "name": "name" } },
+        { "kind": "in", "left": { "kind": "field", "path": "tool.status" }, "right": { "kind": "literal", "value": ["failed", "denied"] } }
+      ] } },
+      { "op": "project", "fields": [
+        { "kind": "field", "path": "sessionId" }, { "kind": "field", "path": "turnId" },
+        { "kind": "field", "path": "toolCallId" }, { "kind": "field", "path": "tool.status" }
+      ] },
+      { "op": "sort", "keys": [{ "field": "sessionId", "direction": "asc" }, { "field": "toolCallId", "direction": "asc" }] },
+      { "op": "limit", "count": 50 }
+    ],
+    "parameters": [{ "name": "name", "type": "string", "required": true }],
+    "mode": "batch"
+  }
+}

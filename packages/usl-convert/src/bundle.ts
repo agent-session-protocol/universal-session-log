@@ -5,11 +5,66 @@ import { validateAgentEnvelope, type AgentEventEnvelope, type AgentSessionSnapsh
 
 export const SESSION_BUNDLE_FORMAT = "asp-bundle" as const;
 export const SESSION_BUNDLE_VERSION = 2 as const;
-export const ADAPTER_VERSION = "0.2.0-alpha.0" as const;
-export const HARNESSES = ["pi", "dimagent", "claude", "codex"] as const;
+export const ADAPTER_VERSION = "0.3.0-alpha.0" as const;
+export const BUILTIN_HARNESSES = [
+  "claude",
+  "codex",
+  "pi",
+  "kimi",
+  "deepseek",
+  "dimagent",
+  "opencode",
+  "copilot",
+  "devin",
+  "hermes",
+  "kiro",
+  "zcode",
+  "minimax",
+  "antigravity",
+  "antigravity-cli",
+  "codexhost-antigravity",
+  "omp",
+  "ds-bot",
+] as const;
+export type BuiltinHarnessId = (typeof BUILTIN_HARNESSES)[number];
+export const HARNESSES = [
+  "pi",
+  "dimagent",
+  "claude",
+  "codex",
+  "kimi",
+  "deepseek",
+  "opencode",
+  "copilot",
+  "devin",
+  "hermes",
+  "kiro",
+  "zcode",
+  "minimax",
+  "antigravity",
+  "antigravity-cli",
+  "codexhost-antigravity",
+  "omp",
+  "ds-bot",
+  "usf",
+  "atif",
+  "sts",
+] as const;
 export type Harness = (typeof HARNESSES)[number];
 export type FidelityLevel = "preserved" | "partial" | "evidence-only" | "dropped" | "not-in-source";
 export type CaptureMode = "exact-file" | "sqlite-backup" | "generated-snapshot";
+
+export interface SourceUnitArtifact {
+  readonly path: string;
+  readonly logicalPath: string;
+  readonly role: string;
+  readonly captureMode: CaptureMode;
+  readonly bytes?: Uint8Array;
+}
+export interface SourceUnitV1 {
+  readonly id: string;
+  readonly artifacts: readonly SourceUnitArtifact[];
+}
 
 export interface FidelityAxis { readonly axis: string; readonly level: FidelityLevel; readonly detail: string }
 export interface SourceArtifact { readonly logicalPath: string; readonly role: string; readonly size: number; readonly sha256: string; readonly captureMode: CaptureMode }

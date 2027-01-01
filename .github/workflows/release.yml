@@ -9,7 +9,27 @@ permissions:
   contents: read
 
 jobs:
+  release-contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Verify release metadata
+        run: npm run lint:release
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+      - name: Package SessionQL contract crate
+        run: cargo package --locked -p usl-query
+      - uses: actions/upload-artifact@v4
+        with:
+          name: usl-query-crate
+          path: target/package/usl-query-*.crate
+
   sesdb-engine:
+    needs: release-contracts
     name: SESDB engine (${{ matrix.bundle }})
     strategy:
       fail-fast: false
@@ -20,7 +40,7 @@ jobs:
             bundle: darwin-x64
             executable: sesdb-engine
             daemon: sesdbd
-          - os: macos-14
+          - os: macos-15
             target: aarch64-apple-darwin
             bundle: darwin-arm64
             executable: sesdb-engine
@@ -54,7 +74,7 @@ jobs:
           path: staged/
 
   npm:
-    needs: sesdb-engine
+    needs: [release-contracts, sesdb-engine]
     if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'v')
     runs-on: ubuntu-latest
     permissions:
@@ -64,12 +84,15 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           registry-url: https://npm.pkg.github.com
           scope: '@agent-session-protocol'
       - uses: pnpm/action-setup@v4
         with:
           version: 10.6.5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release -p sesdb-engine --bin sesdbd
       - uses: actions/download-artifact@v4
         with:
           pattern: sesdb-engine-*

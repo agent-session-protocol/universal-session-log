@@ -22,7 +22,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-14, bundle: darwin-arm64 }
+          - { os: macos-15, bundle: darwin-arm64 }
           - { os: macos-15-intel, bundle: darwin-x64 }
           - { os: ubuntu-latest, bundle: linux-x64 }
           - { os: windows-latest, bundle: win32-x64 }
@@ -37,15 +37,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
       - run: npm ci
         working-directory: packages/usl-convert
       - run: npm run check
         working-directory: packages/usl-convert
       - run: npm ci
         working-directory: packages/sesdb
+      - run: cargo build --release -p sesdb-engine --bin sesdbd
       - run: npm run check
         working-directory: packages/sesdb
 
@@ -56,11 +59,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
       - uses: pnpm/action-setup@v4
         with:
           version: 10.6.5
       - run: cargo build -p sesdb-engine
+      - run: npm ci && npm run build
+        working-directory: packages/usl-convert
       - run: npm ci && npm run build
         working-directory: packages/sesdb
       - run: pnpm install --frozen-lockfile && pnpm build
@@ -68,6 +73,9 @@ jobs:
       - name: Stage the shared Console export
         run: node scripts/prepare-console.mjs
         working-directory: packages/sesdb
+      - name: Cache the locked public dependency for the offline install
+        working-directory: packages/usl-convert
+        run: npm cache add "fzstd@$(node -p "require('./package-lock.json').packages['node_modules/fzstd'].version")"
       - name: Pack, install, and run from an isolated directory
         run: node scripts/smoke-packed-install.mjs
         working-directory: packages/sesdb
@@ -81,7 +89,7 @@ jobs:
           version: 10.6.5
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
           cache-dependency-path: site/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
@@ -100,5 +108,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
       - run: node docs/architecture/verify.mjs
       - run: node benchmarks/obelisk-baseline/verify.mjs
+      - run: npm run lint:release

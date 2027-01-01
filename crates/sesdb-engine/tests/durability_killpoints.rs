@@ -75,6 +75,7 @@ fn capture_records(source: &Path) -> Vec<Record> {
         evidence_seqs: vec![0],
     };
     let checkpoint = SourceCheckpoint {
+        tracking:None,
         version: 1,
         provider: "claude".into(),
         source_path: path.clone(),
@@ -205,14 +206,13 @@ fn kill_during_generation_switch_rebuilds_from_l1_without_duplicates() {
     writer.reconcile(Some(ProviderKind::Claude)).unwrap();
     let through = writer.store.next_seq();
     let generation = writer.sidecar.status(through, false).generation;
+    let generation_path = writer.sidecar.path().to_owned();
     drop(writer);
 
-    let interrupted_backup = paths.sqlite.with_extension("sqlite.previous");
-    std::fs::rename(&paths.sqlite, &interrupted_backup).unwrap();
+    let interrupted_backup = generation_path.with_extension("sqlite.interrupted");
+    std::fs::rename(&generation_path, &interrupted_backup).unwrap();
     std::fs::write(
-        paths
-            .sqlite
-            .with_extension(format!("sqlite.rebuild-{}", std::process::id())),
+        generation_path.with_extension(format!("sqlite.rebuild-{}", std::process::id())),
         b"interrupted temporary generation",
     )
     .unwrap();
@@ -229,6 +229,55 @@ fn kill_during_generation_switch_rebuilds_from_l1_without_duplicates() {
         0
     );
     assert_eq!(reopened.store.next_seq(), through);
+    assert_eq!(
+        reopened
+            .sidecar
+            .search("killpoint needle", false, 10, 0)
+            .unwrap()["items"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(source.exists());
+    drop(reopened);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn kill_with_torn_zstd_batch_frame_recovers_cleanly_to_schema_v7() {
+    use std::io::Write;
+    let (root, provider, source) = fixture("zstd-batch-torn");
+    let paths = Paths::under(root.join("home"));
+    let mut writer = Writer::open(paths.clone()).unwrap();
+    writer.enable(ProviderKind::Claude, Some(provider)).unwrap();
+    writer.reconcile(Some(ProviderKind::Claude)).unwrap();
+    let committed_seq = writer.store.next_seq();
+    let committed_end = writer.store.data_end();
+    assert_eq!(writer.sidecar.status(committed_seq, false).schema_version, 7);
+    drop(writer);
+
+    // Append a torn Zstd batch frame header + partial compressed payload to sesdb.usl.
+    let mut log = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&paths.log)
+        .unwrap();
+    let raw_len: u32 = 128 | usl_core::format::FRAME_FLAG_ZSTD_BATCH;
+    log.write_all(&raw_len.to_le_bytes()).unwrap();
+    log.write_all(&0xDEADBEEFu32.to_le_bytes()).unwrap();
+    log.write_all(b"USLB\x01\x01\x00\x00torn-compressed-tail").unwrap();
+    log.sync_all().unwrap();
+    drop(log);
+
+    // Reopening must truncate the torn Zstd batch tail and keep Schema v7 intact.
+    let mut reopened = Writer::open(paths).unwrap();
+    assert_eq!(reopened.store.next_seq(), committed_seq);
+    assert_eq!(reopened.store.data_end(), committed_end);
+    assert_eq!(reopened.sidecar.status(committed_seq, false).schema_version, 7);
+    assert_eq!(
+        reopened.reconcile(Some(ProviderKind::Claude)).unwrap()["events"],
+        0
+    );
     assert_eq!(
         reopened
             .sidecar

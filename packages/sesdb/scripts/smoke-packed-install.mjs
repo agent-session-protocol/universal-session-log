@@ -7,18 +7,21 @@ import { fileURLToPath } from "node:url";
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const repoRoot = resolve(packageRoot, "../..");
 const executable = process.platform === "win32" ? "sesdb-engine.exe" : "sesdb-engine";
-const engine = join(repoRoot, "target", "debug", executable);
+const engine = resolve(process.env.CARGO_TARGET_DIR ?? join(repoRoot, "target"), "debug", executable);
 const scratch = mkdtempSync(join(tmpdir(), "sesdb-pack-smoke-"));
-let tarball;
+
+function pack(cwd) {
+  const [artifact] = JSON.parse(execFileSync("npm", [
+    "pack", "--ignore-scripts", "--pack-destination", scratch, "--json",
+  ], { cwd, encoding: "utf8" }));
+  return join(scratch, artifact.filename);
+}
 
 try {
-  const pack = JSON.parse(execFileSync("npm", ["pack", "--ignore-scripts", "--json"], {
-    cwd: packageRoot,
-    encoding: "utf8",
-  }));
-  tarball = join(packageRoot, pack[0].filename);
+  const converter = pack(resolve(packageRoot, "../usl-convert"));
+  const sesdb = pack(packageRoot);
   execFileSync("npm", ["init", "--yes"], { cwd: scratch, stdio: "ignore" });
-  execFileSync("npm", ["install", tarball], { cwd: scratch, stdio: "inherit" });
+  execFileSync("npm", ["install", "--offline", "--no-audit", "--no-fund", converter, sesdb], { cwd: scratch, stdio: "inherit" });
   const cli = join(scratch, "node_modules", ".bin", process.platform === "win32" ? "sesdb.cmd" : "sesdb");
   const dbPath = join(scratch, "fresh.usl");
   const env = { ...process.env, SESDB_TRANSPORT: "stdio", SESDB_ENGINE: engine, SESDB_PATH: dbPath };
@@ -34,10 +37,11 @@ try {
   if (query.apiVersion !== "query.usl.dev/v1" || query.rows?.length !== 0) {
     throw new Error("query did not return a versioned empty result");
   }
-  if (!readFileSync(join(scratch, "package.json"), "utf8").includes("agent-session-protocol/sesdb")) {
-    throw new Error("packed package was not installed");
+  for (const name of ["sesdb", "usl-convert"]) {
+    const entry = join(scratch, "node_modules", "@agent-session-protocol", name, "dist", "index.js");
+    if (!readFileSync(entry, "utf8").length) throw new Error("missing packed entrypoint for " + name);
   }
-  if (!readFileSync(join(scratch, "node_modules", "@agent-session-protocol", "sesdb", "console", "index.html"), "utf8").includes("SesDB Console")) {
+  if (!readFileSync(join(scratch, "node_modules", "@agent-session-protocol", "sesdb", "console", "index.html"), "utf8").includes("<title>SESDB Workbench</title>")) {
     throw new Error("packed package is missing the Console entrypoint");
   }
   if (!readFileSync(join(scratch, "node_modules", "@agent-session-protocol", "sesdb", "console", "site", "console.html"), "utf8").includes("console-mode.js")) {
@@ -49,5 +53,4 @@ try {
   console.log(`packed SESDB smoke test passed (${process.platform}-${process.arch})`);
 } finally {
   rmSync(scratch, { recursive: true, force: true });
-  if (tarball) rmSync(tarball, { force: true });
 }

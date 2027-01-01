@@ -1,7 +1,10 @@
 import { readFileSync } from "node:fs";
 import {
   jsonValue,
+  stableId,
+  type AgentMessage,
   type AgentSessionEventType,
+  type AgentTool,
   type ContentBlock,
 } from "./asp-schema/agent-session-contracts.js";
 import { makeBundle, makeSourceArtifact, makeSourceProvenance, sha256Of, type FidelityAxis, type SessionBundle } from "./bundle.js";
@@ -56,6 +59,7 @@ function claudeBlocksToCanonical(content: unknown): ContentBlock[] {
     const type = String(block.type ?? "unknown");
     if (type === "text") return { type: "text", text: String(block.text ?? "") };
     if (type === "thinking") return { type: "thinking", text: String(block.thinking ?? block.text ?? ""), ...(typeof block.signature === "string" ? { signature: block.signature } : {}) };
+    if (type === "redacted_thinking") return { type: "unknown", nativeType: "redacted_thinking", value: jsonValue({ type: "redacted_thinking", data: String(block.data ?? "") }) };
     if (type === "tool_use") return { type: "tool-call", toolCallId: String(block.id ?? ""), name: String(block.name ?? "unknown"), arguments: jsonValue(block.input ?? {}) };
     if (type === "tool_result") return { type: "tool-result", toolCallId: String(block.tool_use_id ?? ""), toolResultId: String(block.id ?? `result:${String(block.tool_use_id ?? "")}`), content: jsonValue(block.content ?? null), isError: block.is_error === true };
     if (type === "image") {
@@ -286,4 +290,337 @@ export function importClaudeSession(text: string, options: ClaudeImportOptions =
 
 export function importClaudeSessionFile(path: string): ClaudeImportResult {
   return importClaudeSession(readFileSync(path, "utf8"), { sourcePath: path });
+}
+
+// ---------------------------------------------------------------------------
+// Exporter: asp-bundle -> Claude Code JSONL (+ sidechain agent-<id>.jsonl)
+// ---------------------------------------------------------------------------
+
+export interface ClaudeSidechainArtifact {
+  readonly agentId: string;
+  readonly logicalPath: string;
+  readonly jsonl: string;
+  readonly messageCount: number;
+}
+
+export interface ClaudeExportOptions {
+  /** Override native sessionId in emitted JSONL entries. */
+  readonly sessionId?: string;
+  /** Override cwd in emitted JSONL entries. */
+  readonly cwd?: string;
+  /** Include messages marked inactive/reverted (default: true). */
+  readonly includeInactive?: boolean;
+  /** Also synthesize separate `agent-<id>.jsonl` sidechain artifact descriptors (default: true). */
+  readonly includeSidechainArtifacts?: boolean;
+}
+
+export interface ClaudeExportResult {
+  readonly sessionId: string;
+  readonly jsonl: string;
+  readonly suggestedPath: string;
+  readonly sidechains: readonly ClaudeSidechainArtifact[];
+  readonly loss: readonly string[];
+}
+
+function deterministicUuid(seed: string): string {
+  const hex = stableId(["claude-uuid", seed]);
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+function encodeClaudeProjectDir(cwd: string | undefined): string {
+  if (!cwd || !cwd.trim()) return "-default";
+  return cwd.replace(/[^A-Za-z0-9]/g, "-");
+}
+
+function isMessageInactive(details: Record): boolean {
+  return details.visibility === "inactive" || details.inactive === true || details.reverted === true || details.rewound === true;
+}
+
+function canonicalBlockToClaude(block: ContentBlock, loss: string[]): Record | undefined {
+  if (block.type === "text") {
+    return { type: "text", text: block.text };
+  }
+  if (block.type === "thinking") {
+    return {
+      type: "thinking",
+      thinking: block.text,
+      ...(block.signature !== undefined ? { signature: block.signature } : {}),
+    };
+  }
+  if (block.type === "tool-call") {
+    return {
+      type: "tool_use",
+      id: block.toolCallId,
+      name: block.name,
+      input: block.arguments !== null && typeof block.arguments === "object" && !Array.isArray(block.arguments)
+        ? jsonValue(block.arguments)
+        : { value: jsonValue(block.arguments ?? {}) },
+    };
+  }
+  if (block.type === "image") {
+    if (block.data !== undefined) {
+      return {
+        type: "image",
+        source: { type: "base64", media_type: block.mimeType || "image/png", data: block.data },
+      };
+    }
+    return {
+      type: "image",
+      source: { type: "url", media_type: block.mimeType || "image/png", url: block.uri ?? "" },
+    };
+  }
+  if (block.type === "unknown") {
+    if (block.nativeType === "redacted_thinking") {
+      const val = record(block.value);
+      return { type: "redacted_thinking", data: String(val.data ?? "") };
+    }
+    if (block.nativeType === "codex.encrypted_reasoning") {
+      loss.push("codex.encrypted_reasoning cannot be verified by Anthropic API; preserved as redacted_thinking metadata");
+      const val = record(block.value);
+      return {
+        type: "redacted_thinking",
+        data: typeof val.encrypted_content === "string" ? val.encrypted_content : JSON.stringify(val),
+      };
+    }
+    const val = record(block.value);
+    if (typeof val.type === "string") return val;
+    return { type: "text", text: JSON.stringify(jsonValue(block.value)) };
+  }
+  if (block.type === "reference") {
+    return { type: "text", text: block.title ? `[${block.title}](${block.uri})` : block.uri };
+  }
+  if (block.type === "error") {
+    return { type: "text", text: `Error: ${block.message}` };
+  }
+  return undefined;
+}
+
+/**
+ * Export an ASP `SessionBundle` to native Claude Code JSONL (`<sessionId>.jsonl`)
+ * plus optional sidechain `agent-<id>.jsonl` artifact descriptors.
+ *
+ * Preserves `thinking.signature`, `redacted_thinking`, `parentUuid`, `isSidechain`,
+ * `cwd`, `sessionId`, `model`, `usage`, `stop_reason`, and CJK text losslessly.
+ */
+export function exportClaudeSession(bundle: SessionBundle, options: ClaudeExportOptions = {}): ClaudeExportResult {
+  const sessionId = options.sessionId ?? bundle.pivot.nativeSessionId;
+  const cwd = options.cwd ?? bundle.pivot.cwd;
+  const includeInactive = options.includeInactive ?? true;
+  const includeSidechainArtifacts = options.includeSidechainArtifacts ?? true;
+  const loss: string[] = [];
+
+  // Map messageId -> evidence payload details & native uuid for faithful round-trip.
+  const evidenceMetaByMsgId = new Map<string, { nativeUuid?: string; details: Record; claudeMessageId?: string }>();
+  for (const ev of bundle.evidence) {
+    if (ev.type === "message.completed" && ev.correlation?.messageId) {
+      const msg = record(record(ev.payload).message);
+      const details = record(msg.details);
+      evidenceMetaByMsgId.set(ev.correlation.messageId, {
+        nativeUuid: ev.source.nativeEventId,
+        details,
+        claudeMessageId: str(details.claudeMessageId),
+      });
+    }
+  }
+
+  const ordered = [...bundle.pivot.messages].sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : 1));
+  const toolByCallId = new Map<string, AgentTool>();
+  for (const tool of bundle.pivot.tools) toolByCallId.set(tool.id, tool);
+
+  const uuidByMessageId = new Map<string, string>();
+  const usedUuids = new Set<string>();
+  for (const msg of ordered) {
+    const meta = evidenceMetaByMsgId.get(msg.id);
+    let candidate = meta?.nativeUuid ?? deterministicUuid(`${sessionId}:${msg.id}`);
+    if (usedUuids.has(candidate)) {
+      candidate = deterministicUuid(`${sessionId}:${msg.id}:${msg.order}`);
+    }
+    usedUuids.add(candidate);
+    uuidByMessageId.set(msg.id, candidate);
+  }
+
+  const mainLines: string[] = [];
+  const sidechainEntriesByAgent = new Map<string, string[]>();
+  let lastMainUuid: string | null = null;
+  let lastTimestamp = bundle.createdAt;
+
+  // Re-emit leading queue-operation if present in Claude evidence.
+  for (const ev of bundle.evidence) {
+    if (ev.type !== "unknown.observed") continue;
+    const payload = record(ev.payload);
+    if (payload.nativeType === "entry:queue-operation") {
+      const entry = { ...record(payload.value), sessionId };
+      mainLines.push(JSON.stringify(entry));
+    }
+  }
+
+  for (const msg of ordered) {
+    const meta = evidenceMetaByMsgId.get(msg.id);
+    const details = meta?.details ?? {};
+    if (!includeInactive && isMessageInactive(details)) {
+      continue;
+    }
+    const uuid = uuidByMessageId.get(msg.id)!;
+    const isSidechain = details.isSidechain === true;
+    const parentUuid = (msg.parentId ? uuidByMessageId.get(msg.parentId) : undefined) ?? lastMainUuid;
+    const timestamp = msg.createdAt || lastTimestamp;
+    lastTimestamp = timestamp;
+
+    let entryObj: Record;
+
+    if (msg.role === "tool") {
+      const toolResultBlocks: Record[] = [];
+      for (const b of msg.blocks) {
+        if (b.type === "tool-result") {
+          toolResultBlocks.push({
+            type: "tool_result",
+            tool_use_id: b.toolCallId,
+            content: b.content !== undefined ? jsonValue(b.content) : "",
+            is_error: b.isError === true,
+          });
+        }
+      }
+      if (toolResultBlocks.length === 0 && msg.toolCallId) {
+        const tool = toolByCallId.get(msg.toolCallId);
+        toolResultBlocks.push({
+          type: "tool_result",
+          tool_use_id: msg.toolCallId,
+          content: tool?.result !== undefined ? jsonValue(tool.result) : "",
+          is_error: tool?.isError === true,
+        });
+      }
+      entryObj = {
+        type: "user",
+        uuid,
+        parentUuid,
+        sessionId,
+        ...(cwd ? { cwd } : {}),
+        isSidechain,
+        userType: "external",
+        timestamp,
+        message: {
+          role: "user",
+          content: toolResultBlocks,
+        },
+      };
+    } else if (msg.role === "assistant") {
+      const content = msg.blocks
+        .map(b => canonicalBlockToClaude(b, loss))
+        .filter((b): b is Record => b !== undefined);
+      const claudeMessageId = meta?.claudeMessageId ?? `msg_${stableId([sessionId, msg.id]).slice(0, 16)}`;
+      entryObj = {
+        type: "assistant",
+        uuid,
+        parentUuid,
+        sessionId,
+        ...(cwd ? { cwd } : {}),
+        isSidechain,
+        userType: "external",
+        timestamp,
+        message: {
+          id: claudeMessageId,
+          role: "assistant",
+          ...(msg.model !== undefined ? { model: jsonValue(msg.model) } : {}),
+          ...(msg.stopReason !== undefined ? { stop_reason: jsonValue(msg.stopReason) } : { stop_reason: "end_turn" }),
+          ...(msg.usage !== undefined ? { usage: jsonValue(msg.usage) } : {}),
+          content,
+        },
+      };
+    } else if (msg.role === "system") {
+      const text = msg.blocks.filter(b => b.type === "text").map(b => b.text).join("\n");
+      entryObj = {
+        type: "user",
+        uuid,
+        parentUuid,
+        sessionId,
+        ...(cwd ? { cwd } : {}),
+        isSidechain,
+        isMeta: true,
+        userType: "external",
+        timestamp,
+        message: {
+          role: "user",
+          content: text,
+        },
+      };
+    } else {
+      // user (or unknown downgraded to user with text blocks)
+      const isMeta = details.isMeta === true;
+      const promptId = str(details.promptId);
+      const onlySingleText = msg.blocks.length === 1 && msg.blocks[0]!.type === "text";
+      const content: unknown = onlySingleText
+        ? (msg.blocks[0] as { type: "text"; text: string }).text
+        : msg.blocks.map(b => canonicalBlockToClaude(b, loss)).filter((b): b is Record => b !== undefined);
+      entryObj = {
+        type: "user",
+        uuid,
+        parentUuid,
+        sessionId,
+        ...(cwd ? { cwd } : {}),
+        isSidechain,
+        ...(isMeta ? { isMeta: true } : {}),
+        ...(promptId ? { promptId } : {}),
+        userType: "external",
+        timestamp,
+        message: {
+          role: "user",
+          content,
+        },
+      };
+    }
+
+    const serialized = JSON.stringify(entryObj);
+    mainLines.push(serialized);
+    if (isSidechain) {
+      const agentId = str(details.agentId) ?? str(details.subagentId) ?? stableId([sessionId, msg.parentId ?? msg.id]).slice(0, 8);
+      const bucket = sidechainEntriesByAgent.get(agentId) ?? [];
+      bucket.push(serialized);
+      sidechainEntriesByAgent.set(agentId, bucket);
+    } else {
+      lastMainUuid = uuid;
+    }
+  }
+
+  // Re-emit non-queue Claude meta entries (custom-title, ai-title, last-prompt, mode, attachment).
+  for (const ev of bundle.evidence) {
+    if (ev.type !== "unknown.observed") continue;
+    const payload = record(ev.payload);
+    const nativeType = String(payload.nativeType ?? "");
+    if (nativeType.startsWith("entry:") && nativeType !== "entry:queue-operation") {
+      const entry = { ...record(payload.value), sessionId };
+      mainLines.push(JSON.stringify(entry));
+    }
+  }
+
+  if (mainLines.length === 0) {
+    // Emit a minimal valid anchor so an empty bundle still produces parseable Claude JSONL.
+    mainLines.push(JSON.stringify({
+      type: "queue-operation",
+      operation: "enqueue",
+      timestamp: bundle.createdAt,
+      sessionId,
+      ...(cwd ? { cwd } : {}),
+      content: "",
+    }));
+  }
+
+  const sidechains: ClaudeSidechainArtifact[] = includeSidechainArtifacts
+    ? [...sidechainEntriesByAgent.entries()]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([agentId, lines]) => ({
+          agentId,
+          logicalPath: `agent-${agentId}.jsonl`,
+          jsonl: `${lines.join("\n")}\n`,
+          messageCount: lines.length,
+        }))
+    : [];
+
+  const suggestedPath = `${encodeClaudeProjectDir(cwd)}/${sessionId}.jsonl`;
+  return {
+    sessionId,
+    jsonl: `${mainLines.join("\n")}\n`,
+    suggestedPath,
+    sidechains,
+    loss: [...new Set(loss)],
+  };
 }
