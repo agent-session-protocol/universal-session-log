@@ -2939,7 +2939,7 @@ fn project_decoded_in_tx(
             } => {
                 let (source_id, path_mode) = if bulk_mode {
                     let pid = intern_bulk(provider_cache, &mut next_bulk_provider_id, provider);
-                    if !source_path.contains('/') {
+                    if split_source_path(source_path).0.is_empty() {
                         if let Some(&matched_sid) =
                             bulk_by_filename.get(&(pid, source_path.clone()))
                         {
@@ -3716,7 +3716,13 @@ pub(crate) fn sql_ref_to_id(val: ValueRef<'_>) -> String {
 }
 
 fn split_source_path(source_path: &str) -> (&str, &str) {
-    match source_path.rfind('/') {
+    // Prefix interning and the evidence basename lookup must agree. Keep
+    // the actual separator in the directory for byte-exact reconstruction.
+    split_source_path_by(source_path, std::path::is_separator)
+}
+
+fn split_source_path_by(source_path: &str, separator: fn(char) -> bool) -> (&str, &str) {
+    match source_path.rfind(separator) {
         Some(idx) => (&source_path[..=idx], &source_path[idx + 1..]),
         None => ("", source_path),
     }
@@ -3888,4 +3894,23 @@ mod projection_budget_tests {
         assert_eq!(value["text"].as_str().unwrap().len(), 300_000);
         assert_eq!(bounded_searchable_text(&json!({"text":"short"})), "short");
     }
+}
+
+#[test]
+fn source_directory_is_interned_for_windows_and_posix_separators() {
+    let windows: fn(char) -> bool = |c| matches!(c, '/' | '\\');
+    for path in [
+        r"C:\fixture\pi\sample.jsonl",
+        r"\\server\share\pi\sample.jsonl",
+        r"C:\fixture/pi\sample.jsonl",
+        "/fixture/pi/sample.jsonl",
+    ] {
+        let (dir, file) = split_source_path_by(path, windows);
+        assert!(!dir.is_empty());
+        assert_eq!(file, "sample.jsonl");
+        assert_eq!(join_source_path(dir, file), path);
+    }
+    assert_eq!(split_source_path("sample.jsonl"), ("", "sample.jsonl"));
+    let native = std::path::Path::new("pi").join("sample.jsonl");
+    assert_eq!(split_source_path(native.to_str().unwrap()).1, "sample.jsonl");
 }

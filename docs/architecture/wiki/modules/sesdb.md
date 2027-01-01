@@ -12,7 +12,7 @@ sources:
   - packages/sesdb/src/cli-init.ts 57ee825e396e runInitCommand
   - crates/sesdb-engine/src/main.rs 514e426b6059 main dispatch read_request_line
   - crates/sesdb-engine/src/daemon.rs a45eccc74bfd Writer ReplayState run reconcile watch_tick
-  - crates/sesdb-engine/src/index.rs 97a374c8b9c0 Sidecar catch_up rebuild_live subagents workflows workflow_agents session_usage
+  - crates/sesdb-engine/src/index.rs 3ee2baa799d2 Sidecar catch_up rebuild_live subagents workflows workflow_agents session_usage
   - crates/sesdb-engine/src/query_engine.rs d5042bd79da0 execute_with_pool ExecutionContext
   - crates/usl-query/src/lib.rs 37c06b3a043e QueryPlan parse validate print
   - crates/sesdb-engine/src/model.rs 4e0312441d5f NativeEvidence CanonicalEventBody MemoryRecord
