@@ -2267,6 +2267,23 @@ fn write_deepseek(
 // SQLite target helper (ensures overwrite=false never overwrites an existing session row)
 // ============================================================================
 
+// A concurrent SQLite commit can remove its journal between our metadata and
+// canonicalization checks. Hold a per-destination stripe through connection
+// close, including dry-run readers. BEGIN IMMEDIATE still arbitrates with
+// independent processes. The fixed set keeps lock memory bounded.
+struct SqliteTarget {
+    connection: Connection,
+    _guard: std::sync::MutexGuard<'static, ()>,
+}
+
+impl std::ops::Deref for SqliteTarget {
+    type Target = Connection;
+
+    fn deref(&self) -> &Connection {
+        &self.connection
+    }
+}
+
 fn open_or_check_sqlite_target(
     db_path: &Path,
     table: &str,
@@ -2274,9 +2291,18 @@ fn open_or_check_sqlite_target(
     native_id: &str,
     overwrite: bool,
     dry_run: bool,
-) -> Result<Option<Connection>, WritebackError> {
+) -> Result<Option<SqliteTarget>, WritebackError> {
     use rusqlite::OpenFlags;
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    use std::sync::Mutex;
+    static LOCKS: [Mutex<()>; 64] = [const { Mutex::new(()) }; 64];
+
     let db_path = checked_path(db_path)?;
+    let mut hash = DefaultHasher::new();
+    db_path.hash(&mut hash);
+    let guard = LOCKS[hash.finish() as usize % LOCKS.len()]
+        .lock()
+        .map_err(|_| WritebackError::Internal("SQLite destination lock poisoned".into()))?;
     for suffix in ["-wal", "-journal", "-shm"] {
         let mut sidecar = db_path.as_os_str().to_owned();
         sidecar.push(suffix);
@@ -2329,7 +2355,10 @@ fn open_or_check_sqlite_target(
             )));
         }
     }
-    Ok((!dry_run).then_some(conn))
+    Ok((!dry_run).then_some(SqliteTarget {
+        connection: conn,
+        _guard: guard,
+    }))
 }
 
 // ============================================================================

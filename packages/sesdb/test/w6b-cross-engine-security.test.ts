@@ -279,9 +279,13 @@ test("daemon UI owner exchange, sandbox boundaries, atomic collisions and POSIX 
   assert.equal((await ui("harnesses/writeback",{...args,installInPlace:true,dryRun:true})).status,200);
   const write = (body: object) => request("/v1/harnesses/writeback",owner,{...args,...body});
   for (const targetProvider of ["pi","dimagent"]) {
-    const results = await Promise.all(Array.from({length:5}, () => write({targetProvider})));
-    assert.deepEqual(results.map(r=>r.status).sort(),[200,409,409,409,409]);
-    for (const r of results) if (r.status===409) assert.equal((await r.json()).code,"already_exists");
+    // Each round creates a fresh target, including a new SQLite journal.
+    for (let round = 0; round < 12; round++) {
+      const forkSessionId = args.forkSessionId + round;
+      const results = await Promise.all(Array.from({length:5}, () => write({targetProvider, forkSessionId})));
+      assert.deepEqual(results.map(r=>r.status).sort(), [200,409,409,409,409], targetProvider + " round " + round);
+      for (const r of results) if (r.status===409) assert.equal((await r.json()).code,"already_exists");
+    }
   }
   if (process.platform === "win32") return;
   const outPath = join(home, "a>b<c `echo ignored`\n*? ' $ \\ 路径🧭");

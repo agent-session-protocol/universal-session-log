@@ -1,6 +1,6 @@
 ---
 generated: cargo test --workspace + cargo build --release --bin sesdbd + npx -y knip@5 --reporter json (per package) + code-map
-generated-at: 6546275969781a62c6782af4e2b740c3f99bd51a
+generated-at: 0253989931361493709ab12fa9aedd79a917fe45
 ---
 
 # 体检报告

@@ -1,5 +1,5 @@
 ---
-baseline: 6546275969781a62c6782af4e2b740c3f99bd51a
+baseline: 0253989931361493709ab12fa9aedd79a917fe45
 exclude:
   - Cargo.toml
   - CHANGELOG.md

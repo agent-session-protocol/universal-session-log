@@ -4,7 +4,7 @@ sources:
   - crates/sesdb-engine/src/ingest_batch.rs d84313620add source_windows
   - crates/sesdb-engine/src/read_pool.rs 8a6ee97c794a ReadPool
   - crates/sesdb-engine/src/ui_routes.rs ed198b9afc9b dispatch storage/verify
-  - crates/sesdb-engine/src/providers/writeback.rs f55ed1c6fc0f writeback_session
+  - crates/sesdb-engine/src/providers/writeback.rs 6d6d57d3621c writeback_session
   - crates/sesdb-desktop/src/main.rs a7f7ab342b01 install_workbench workbench_info
   - crates/sesdb-desktop/src/daemon.rs cca371365f77 browser_url
   - packages/sesdb/src/hybrid-search.ts 39079b07d12a reciprocalRankFusion rankLocalDocuments
@@ -73,6 +73,8 @@ covers:
 ### 本地索引的空间边界
 
 Antigravity 同一日志目录存在两份 transcript 时，默认选非空的 transcript.jsonl，只有完整版或普通版为空时使用 transcript_full.jsonl。独立分片仍会被发现。原文件不被改写。每个事件的全文索引文本上限为 8 KiB，按 UTF-8 边界截断并标注 search_limits。未进入全文索引的后缀可能无法命中，L1 仍保留所选源的完整证据。Windows 同步 SQLite 前以可写方式打开现有文件，发布指针前释放临时句柄，读者统一使用 structured 路径及其 WAL。
+
+SQLite 写回按目标路径选择进程内互斥锁，从 WAL、journal 和共享内存文件的路径检查一直持有到连接关闭。预检和实际写入都遵守同一规则。跨进程并发仍由 BEGIN IMMEDIATE 和事务内的冲突检查处理。
 
 ## 改动指南
 

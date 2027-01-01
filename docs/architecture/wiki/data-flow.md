@@ -1,7 +1,7 @@
 ---
 sources:
   - crates/sesdb-engine/src/ingest_batch.rs d84313620add ingest_sources_group_commit source_windows
-  - crates/sesdb-engine/src/providers/writeback.rs f55ed1c6fc0f writeback_session
+  - crates/sesdb-engine/src/providers/writeback.rs 6d6d57d3621c writeback_session
   - crates/sesdb-engine/src/ui_routes.rs ed198b9afc9b storage/verify
   - crates/sesdb-desktop/src/daemon.rs cca371365f77 browser_url
   - packages/sesdb/src/hybrid-search.ts 39079b07d12a reciprocalRankFusion
