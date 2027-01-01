@@ -14,8 +14,9 @@ use usl_core::{Store, StoredRecord};
 
 pub const SCHEMA_VERSION: i64 = 7;
 const FALLBACK_SCAN_BUDGET: i64 = 10_000;
-/// Upper bound of searchable text indexed per event.
-const MAX_INDEXED_TEXT_BYTES: usize = 64 * 1024;
+// Positional trigram postings can exceed the original tool output several times.
+// Cap the projection, preserving complete evidence and the search_limits marker.
+const MAX_INDEXED_TEXT_BYTES: usize = 8 * 1024;
 /// Minimum batch size to fan out CPU-bound JSON decoding + block compression.
 const PARALLEL_DECODE_THRESHOLD: usize = 256;
 /// Number of events packed into a single Zstd-compressed `event_blocks` row.
@@ -419,6 +420,14 @@ impl Sidecar {
 
     // A database that starts receiving live WAL deltas must have only one path.
     // Mirror readers resolve the structured path instead of opening an alias.
+    #[cfg(not(unix))]
+    fn detach_mirrors(&self) -> Result<(), String> {
+        // Windows SQLite handles do not share delete access. Keep the links
+        // until generation cleanup. Live reads use the structured WAL path.
+        Ok(())
+    }
+
+    #[cfg(unix)]
     fn detach_mirrors(&self) -> Result<(), String> {
         let root = self.root.parent().ok_or("missing index root")?;
         for kind in ["analytics", "fulltext", "lineage"] {
@@ -430,21 +439,14 @@ impl Sidecar {
             if alias.is_symlink() {
                 continue;
             }
-            #[cfg(unix)]
-            {
-                let tmp = alias.with_extension("redirect");
-                let _ = std::fs::remove_file(&tmp);
-                std::os::unix::fs::symlink(
-                    &self.path.canonicalize().map_err(|e| e.to_string())?,
-                    &tmp,
-                )
-                .map_err(|e| e.to_string())?;
-                std::fs::rename(tmp, &alias).map_err(|e| e.to_string())?;
-            }
-            #[cfg(not(unix))]
-            if alias.exists() {
-                std::fs::remove_file(alias).map_err(|e| e.to_string())?;
-            }
+            let tmp = alias.with_extension("redirect");
+            let _ = std::fs::remove_file(&tmp);
+            std::os::unix::fs::symlink(
+                &self.path.canonicalize().map_err(|e| e.to_string())?,
+                &tmp,
+            )
+            .map_err(|e| e.to_string())?;
+            std::fs::rename(tmp, &alias).map_err(|e| e.to_string())?;
         }
         Ok(())
     }
@@ -1523,7 +1525,10 @@ fn write_manifest(
 }
 
 fn sync_sqlite_file(path: &Path) -> Result<(), String> {
-    std::fs::File::open(path)
+    // Windows FlushFileBuffers requires a writable handle. Never create/truncate.
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(path)
         .and_then(|file| file.sync_data())
         .map_err(|e| e.to_string())
 }
@@ -1583,6 +1588,7 @@ fn publish_pointer(root: &Path, generation: u64, fsync: bool) -> Result<(), Stri
     if fsync {
         file.sync_data().map_err(|e| e.to_string())?;
     }
+    drop(file);
     std::fs::rename(temporary, root.join("current.json")).map_err(|e| e.to_string())
 }
 
@@ -3866,4 +3872,20 @@ fn bounded_searchable_text(value: &Value) -> String {
         normalized.push('\u{001e}');
     }
     normalized
+}
+
+#[cfg(test)]
+mod projection_budget_tests {
+    use super::*;
+
+    #[test]
+    fn oversized_tool_output_keeps_evidence_and_marks_the_search_boundary() {
+        let value = json!({"text":"工具".repeat(50_000)});
+        let projection = bounded_searchable_text(&value);
+        assert!(projection.starts_with("工具"));
+        assert!(projection.ends_with('\u{001e}'));
+        assert!(projection.len() <= MAX_INDEXED_TEXT_BYTES + 1);
+        assert_eq!(value["text"].as_str().unwrap().len(), 300_000);
+        assert_eq!(bounded_searchable_text(&json!({"text":"short"})), "short");
+    }
 }

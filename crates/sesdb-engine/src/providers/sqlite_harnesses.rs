@@ -51,13 +51,14 @@ struct Scratch(PathBuf);
 impl Scratch {
     fn create(prefix: &str) -> Result<Self, String> {
         let path = unique_temp_dir(prefix);
-        let mut builder = fs::DirBuilder::new();
         #[cfg(unix)]
-        {
+        let created = {
             use std::os::unix::fs::DirBuilderExt;
-            builder.mode(0o700);
-        }
-        builder.create(&path).map_err(|e| e.to_string())?;
+            fs::DirBuilder::new().mode(0o700).create(&path)
+        };
+        #[cfg(not(unix))]
+        let created = fs::create_dir(&path);
+        created.map_err(|e| e.to_string())?;
         Ok(Self(path))
     }
 }

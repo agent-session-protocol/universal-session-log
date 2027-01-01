@@ -1,6 +1,6 @@
 ---
 generated: cargo test --workspace + cargo build --release --bin sesdbd + npx -y knip@5 --reporter json (per package) + code-map
-generated-at: adc17448cdc20f3e521c46f87996b31b011d46fa
+generated-at: 8c5b8949510633e7132274cd21cb0ec64fd27859
 ---
 
 # 体检报告
@@ -29,7 +29,7 @@ knip 5 不接受 cycles 参数。用 code-map 对 74 个 TS/TSX 源文件的静�
 
 | 文件 | 修改次数 | 行数 |
 |---|---:|---:|
-| `crates/sesdb-engine/src/index.rs` | 3 | 3869 |
+| `crates/sesdb-engine/src/index.rs` | 3 | 3891 |
 | `crates/sesdb-engine/src/daemon.rs` | 4 | 2744 |
 | `packages/sesdb/src/index.ts` | 3 | 1722 |
 | `crates/sesdb-engine/src/provider.rs` | 2 | 2133 |

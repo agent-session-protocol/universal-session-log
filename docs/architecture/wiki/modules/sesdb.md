@@ -1,5 +1,6 @@
 ---
 sources:
+  - crates/sesdb-engine/src/providers/jsonl_harnesses.rs 7e0e6de0667e AntigravityAdapter
   - crates/sesdb-engine/src/ingest_batch.rs d84313620add source_windows
   - crates/sesdb-engine/src/read_pool.rs 8a6ee97c794a ReadPool
   - crates/sesdb-engine/src/ui_routes.rs ed198b9afc9b dispatch storage/verify
@@ -11,7 +12,7 @@ sources:
   - packages/sesdb/src/cli-init.ts 57ee825e396e runInitCommand
   - crates/sesdb-engine/src/main.rs 514e426b6059 main dispatch read_request_line
   - crates/sesdb-engine/src/daemon.rs a45eccc74bfd Writer ReplayState run reconcile watch_tick
-  - crates/sesdb-engine/src/index.rs 956dadeb0baf Sidecar catch_up rebuild_live subagents workflows workflow_agents session_usage
+  - crates/sesdb-engine/src/index.rs 97a374c8b9c0 Sidecar catch_up rebuild_live subagents workflows workflow_agents session_usage
   - crates/sesdb-engine/src/query_engine.rs d5042bd79da0 execute_with_pool ExecutionContext
   - crates/usl-query/src/lib.rs 37c06b3a043e QueryPlan parse validate print
   - crates/sesdb-engine/src/model.rs 4e0312441d5f NativeEvidence CanonicalEventBody MemoryRecord
@@ -68,6 +69,10 @@ covers:
 | `session_usage` | 每个会话的模型、输入、输出、缓存和推理用量是多少 |
 
 在线模式经由一次性浏览器入口、HttpOnly cookie 和 CSRF 校验访问管理能力。离线模式只展示导出数据。Memory 提案必须附带证据，批准与撤销检查版本，默认只读有效的批准记录。
+
+### 本地索引的空间边界
+
+Antigravity 同一日志目录存在两份 transcript 时，默认选非空的 transcript.jsonl，只有完整版或普通版为空时使用 transcript_full.jsonl。独立分片仍会被发现。原文件不被改写。每个事件的全文索引文本上限为 8 KiB，按 UTF-8 边界截断并标注 search_limits。未进入全文索引的后缀可能无法命中，L1 仍保留所选源的完整证据。Windows 同步 SQLite 前以可写方式打开现有文件，发布指针前释放临时句柄，读者统一使用 structured 路径及其 WAL。
 
 ## 改动指南
 

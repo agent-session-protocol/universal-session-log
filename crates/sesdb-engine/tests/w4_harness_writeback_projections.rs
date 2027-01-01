@@ -1589,3 +1589,32 @@ fn w6b_cross_engine_exchange() {
     }
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn antigravity_paired_transcripts_do_not_double_index_sessions() {
+    let root = temp_dir("paired");
+    let logs = root.join("brain/demo/.system_generated/logs");
+    fs::create_dir_all(&logs).unwrap();
+    let compact = logs.join("transcript.jsonl");
+    let full = logs.join("transcript_full.jsonl");
+    let line = b"{\"conversationId\":\"demo\",\"stepId\":\"one\",\"text\":\"hello\"}\n";
+    fs::write(&full, line).unwrap();
+    let discover = || {
+        adapter(ProviderKind::Antigravity)
+            .discover(std::slice::from_ref(&root))
+            .unwrap()
+            .into_iter()
+            .map(|unit| PathBuf::from(unit.path))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(discover(), [full.clone()]);
+    fs::write(&compact, []).unwrap();
+    assert_eq!(discover(), [full.clone()]);
+    fs::write(&compact, line).unwrap();
+    assert_eq!(discover(), [compact.clone()]);
+    let shard = logs.join("transcript.2.jsonl");
+    fs::write(&shard, line).unwrap();
+    assert_eq!(discover(), [shard, compact]);
+    assert_eq!(fs::read(full).unwrap(), line);
+    fs::remove_dir_all(root).unwrap();
+}

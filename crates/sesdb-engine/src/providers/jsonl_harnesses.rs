@@ -459,6 +459,21 @@ impl ProviderAdapter for AntigravityAdapter {
                 if !(name.starts_with("transcript") && name.ends_with(".jsonl")) {
                     continue;
                 }
+                // The IDE mirrors one conversation into compact and full logs.
+                // Prefer compact, retain standalone full logs and rotated shards.
+                if name == "transcript_full.jsonl"
+                    && fs::symlink_metadata(path.with_file_name("transcript.jsonl"))
+                        .is_ok_and(|m| m.is_file() && m.len() > 0)
+                {
+                    continue;
+                }
+                if name == "transcript.jsonl"
+                    && entry.metadata().is_ok_and(|m| m.len() == 0)
+                    && fs::symlink_metadata(path.with_file_name("transcript_full.jsonl"))
+                        .is_ok_and(|m| m.is_file())
+                {
+                    continue;
+                }
                 // Match canonical `brain/<id>/.system_generated/logs/transcript*.jsonl`
                 // OR direct `transcript*.jsonl` in an explicitly configured root.
                 let path_str = path.to_string_lossy().replace('\\', "/");

@@ -4,7 +4,7 @@ sources:
   - crates/sesdb-desktop/src/main.rs a7f7ab342b01 install_workbench
   - packages/usl-convert/src/harnesses/targets.ts 03adf731be0d HARNESS_RESUME_TARGETS
   - crates/usl-core/src/format.rs 5cbcdd14c13f BATCH_VERSION
-  - crates/sesdb-engine/src/index.rs 956dadeb0baf session_usage workflow_agents
+  - crates/sesdb-engine/src/index.rs 97a374c8b9c0 session_usage workflow_agents
   - crates/usl-core/src/lib.rs 2f9d518caa24 SessionId Store Record
   - crates/usl-capture/src/lib.rs c353c76cdf5a CaptureSession Framer FileFollower
   - packages/usl-convert/src/bundle.ts 74c48a0cbca8 SessionBundle makeBundle
